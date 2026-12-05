@@ -8,6 +8,7 @@
   "files": [
     "dist/**/*",
     "electron/**/*",
+    "public/pwa-512x512.png",
     "package.json"
   ],
   "win": {
@@ -20,6 +21,7 @@
     "icon": "public/pwa-512x512.png"
   },
   "nsis": {
+    "artifactName": "Sistem-Informasi-Madrasah-Setup.exe",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "shortcutName": "Sistem Informasi Madrasah",
