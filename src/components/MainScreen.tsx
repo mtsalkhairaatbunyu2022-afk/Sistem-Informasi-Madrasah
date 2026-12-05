@@ -4,7 +4,6 @@ import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
-import PWAInstallButton from './PWAInstallButton';
 import { Asset } from '../types';
 import { getAssets, saveAsset, updateAsset, deleteAsset } from '../lib/storage';
 
@@ -120,7 +119,6 @@ export default function MainScreen({ onBackToHome }: Props) {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <PWAInstallButton variant="header" />
             <button
               onClick={toggleFullscreen}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-sm font-bold border border-green-700/30 transition-all shadow-sm"

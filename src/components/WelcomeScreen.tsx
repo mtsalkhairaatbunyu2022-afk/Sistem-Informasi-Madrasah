@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Wifi, WifiOff } from 'lucide-react';
 import { motion } from 'motion/react';
-import PWAInstallButton from './PWAInstallButton';
 
 interface Props {
   onEnter: () => void;
@@ -97,8 +96,6 @@ export default function WelcomeScreen({ onEnter }: Props) {
               >
                 Masuk Aplikasi <span aria-hidden="true">&rarr;</span>
               </button>
-              
-              <PWAInstallButton variant="welcome" />
             </div>
           </div>
         </motion.div>
