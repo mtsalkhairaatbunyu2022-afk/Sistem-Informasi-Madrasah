@@ -1,0 +1,6 @@
+{
+  "name": "Inventaris Madrasah",
+  "description": "Aplikasi manajemen aset dan inventaris madrasah",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
