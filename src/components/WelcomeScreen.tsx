@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Wifi, WifiOff } from 'lucide-react';
+import { Wifi, WifiOff, Monitor, Smartphone, Download, X } from 'lucide-react';
 import { motion } from 'motion/react';
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
 
 export default function WelcomeScreen({ onEnter }: Props) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [showDownloadModal, setShowDownloadModal] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -96,6 +97,28 @@ export default function WelcomeScreen({ onEnter }: Props) {
               >
                 Masuk Aplikasi <span aria-hidden="true">&rarr;</span>
               </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <a
+                  href="https://github.com/mtsalkhairaatbunyu/sistem-informasi-madrasah/releases/latest/download/Sistem-Informasi-Madrasah-Setup.exe"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-emerald-900/80 hover:bg-emerald-900 text-emerald-100 font-bold py-2.5 px-4 rounded-lg transition-all flex items-center justify-center gap-2 text-xs sm:text-sm border border-emerald-600/50 shadow-sm"
+                >
+                  <Monitor size={16} className="text-emerald-300" />
+                  <span>Download Versi Windows (.exe)</span>
+                </a>
+
+                <a
+                  href="https://github.com/mtsalkhairaatbunyu/sistem-informasi-madrasah/releases/latest/download/app-release.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-blue-900/80 hover:bg-blue-900 text-blue-100 font-bold py-2.5 px-4 rounded-lg transition-all flex items-center justify-center gap-2 text-xs sm:text-sm border border-blue-600/50 shadow-sm"
+                >
+                  <Smartphone size={16} className="text-blue-300" />
+                  <span>Download Versi Android (.apk)</span>
+                </a>
+              </div>
             </div>
           </div>
         </motion.div>

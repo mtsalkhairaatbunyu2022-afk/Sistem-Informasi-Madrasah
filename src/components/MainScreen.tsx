@@ -104,7 +104,9 @@ export default function MainScreen({ onBackToHome }: Props) {
               <PackageSearch size={24} className="text-green-200 animate-bounce" />
             )}
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight leading-tight drop-shadow-sm">Sistem Informasi Madrasah</h1>
+              <h1 className="text-base sm:text-xl font-black tracking-wide leading-tight text-white text-3d-animated">
+                Sistem Informasi Madrasah
+              </h1>
               {isOnline ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50 w-fit">
                   <Wifi size={10} className="sm:size-3 text-green-300" />
