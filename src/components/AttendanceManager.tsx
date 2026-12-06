@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
+import { useAuth } from '../context/AuthContext';
 import {
   addStudent,
   deleteStudent,
@@ -22,6 +23,15 @@ import {
   saveStudents,
   updateStudent,
 } from '../lib/storage';
+import {
+  addCloudStudent,
+  deleteCloudStudent,
+  replaceCloudStudents,
+  saveCloudDayAttendance,
+  subscribeCloudAttendance,
+  subscribeCloudStudents,
+  updateCloudStudent,
+} from '../lib/cloudStorage';
 import {
   computeStudentAttendanceCounts,
   exportAttendanceRecapToExcel,
@@ -67,6 +77,7 @@ const STATUS_CONFIG: Array<{
 ];
 
 export default function AttendanceManager() {
+  const { user, authReady } = useAuth();
   const [subTab, setSubTab] = useState<'input' | 'rekap' | 'siswa'>('input');
   const [students, setStudents] = useState<Student[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
@@ -88,7 +99,7 @@ export default function AttendanceManager() {
   const [recapMonth, setRecapMonth] = useState<number>(() => new Date().getMonth());
   const [recapYear, setRecapYear] = useState<number>(() => new Date().getFullYear());
 
-  const loadData = useCallback(async () => {
+  const loadLocalData = useCallback(async () => {
     const [loadedStudents, loadedAttendance] = await Promise.all([
       getStudents(),
       getAttendanceMap(),
@@ -98,8 +109,21 @@ export default function AttendanceManager() {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (!authReady) return;
+
+    if (!user) {
+      void loadLocalData();
+      return;
+    }
+
+    const unsubStudents = subscribeCloudStudents(user.uid, setStudents);
+    const unsubAttendance = subscribeCloudAttendance(user.uid, setAttendanceMap);
+
+    return () => {
+      unsubStudents();
+      unsubAttendance();
+    };
+  }, [authReady, user, loadLocalData]);
 
   // Reset draft inputs whenever selectedDate changes
   useEffect(() => {
@@ -156,8 +180,12 @@ export default function AttendanceManager() {
     if (filledDraftCount === 0) return;
     setIsSaving(true);
     try {
-      const updated = await saveDayAttendance(selectedDate, draftDayRecords);
-      setAttendanceMap(updated);
+      if (user) {
+        await saveCloudDayAttendance(user.uid, selectedDate, draftDayRecords);
+      } else {
+        const updated = await saveDayAttendance(selectedDate, draftDayRecords);
+        setAttendanceMap(updated);
+      }
       setDraftDayRecords({});
       setHasUnsavedChanges(false);
       setIsToastPaused(false);
@@ -776,20 +804,36 @@ export default function AttendanceManager() {
         <StudentDataManager
           students={students}
           onReplaceStudents={async (list) => {
-            await saveStudents(list);
-            await loadData();
+            if (user) {
+              await replaceCloudStudents(user.uid, list);
+            } else {
+              await saveStudents(list);
+              await loadLocalData();
+            }
           }}
           onAddStudent={async (student) => {
-            await addStudent(student);
-            await loadData();
+            if (user) {
+              await addCloudStudent(user.uid, student);
+            } else {
+              await addStudent(student);
+              await loadLocalData();
+            }
           }}
           onUpdateStudent={async (student) => {
-            await updateStudent(student);
-            await loadData();
+            if (user) {
+              await updateCloudStudent(user.uid, student);
+            } else {
+              await updateStudent(student);
+              await loadLocalData();
+            }
           }}
           onDeleteStudent={async (id) => {
-            await deleteStudent(id);
-            await loadData();
+            if (user) {
+              await deleteCloudStudent(user.uid, id);
+            } else {
+              await deleteStudent(id);
+              await loadLocalData();
+            }
           }}
         />
       )}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Wifi, WifiOff } from 'lucide-react';
+import { Cloud, CloudOff, LogIn, LogOut, Wifi, WifiOff, AlertCircle } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useAuth } from '../context/AuthContext';
 
 interface Props {
   onEnter: () => void;
@@ -8,6 +9,7 @@ interface Props {
 
 export default function WelcomeScreen({ onEnter }: Props) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const { user, authReady, isSigningIn, authError, signInWithGoogle, logout } = useAuth();
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -21,6 +23,13 @@ export default function WelcomeScreen({ onEnter }: Props) {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const handleGoogleEnter = async () => {
+    const signedUser = await signInWithGoogle();
+    if (signedUser) {
+      onEnter();
+    }
+  };
 
   return (
     <div className="min-h-screen w-full bg-slate-50 flex flex-col relative overflow-x-hidden">
@@ -74,7 +83,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
               <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight drop-shadow-md">
                 Sistem Informasi Madrasah
               </h1>
-              <div className="flex justify-center pt-1">
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {isOnline ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full bg-green-950/70 text-green-300 border border-green-600/40">
                     <Wifi size={12} className="text-green-400" />
@@ -86,16 +95,77 @@ export default function WelcomeScreen({ onEnter }: Props) {
                     <span>Mode Offline Aktif</span>
                   </span>
                 )}
+
+                {authReady && user ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full bg-emerald-950/80 text-emerald-200 border border-emerald-500/40">
+                    <Cloud size={12} className="text-emerald-300" />
+                    <span>Sinkron Cloud: {user.email || user.displayName}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full bg-slate-900/60 text-slate-200 border border-slate-600/40">
+                    <CloudOff size={12} className="text-slate-300" />
+                    <span>Belum Masuk Akun Cloud</span>
+                  </span>
+                )}
               </div>
             </div>
 
+            {authError && (
+              <div className="p-3 rounded-lg bg-red-950/80 border border-red-400/50 text-red-100 text-xs text-left flex items-start gap-2">
+                <AlertCircle size={16} className="text-red-300 shrink-0 mt-0.5" />
+                <span>{authError}</span>
+              </div>
+            )}
+
             <div className="space-y-2.5 pt-2">
-              <button
-                onClick={onEnter}
-                className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 text-green-950 font-black py-3 px-6 rounded-lg shadow-lg shadow-yellow-950/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base border border-yellow-400/30"
-              >
-                Masuk Aplikasi <span aria-hidden="true">&rarr;</span>
-              </button>
+              {!authReady ? (
+                <div className="w-full py-3 px-6 rounded-lg bg-green-950/50 text-green-200 text-sm font-semibold border border-green-700/40">
+                  Memeriksa sesi akun cloud...
+                </div>
+              ) : user ? (
+                <>
+                  <button
+                    onClick={onEnter}
+                    className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 text-green-950 font-black py-3 px-6 rounded-lg shadow-lg shadow-yellow-950/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base border border-yellow-400/30"
+                  >
+                    Masuk Aplikasi <span aria-hidden="true">&rarr;</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="w-full py-2.5 px-4 rounded-lg bg-green-950/50 hover:bg-green-950/80 text-green-100 text-xs sm:text-sm font-semibold border border-green-700/50 transition-all flex items-center justify-center gap-2"
+                  >
+                    <LogOut size={15} />
+                    <span>Ganti Akun Google / Keluar</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSigningIn || !isOnline}
+                    onClick={handleGoogleEnter}
+                    className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 disabled:opacity-60 text-green-950 font-black py-3 px-6 rounded-lg shadow-lg shadow-yellow-950/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base border border-yellow-400/30"
+                  >
+                    <LogIn size={18} />
+                    <span>
+                      {isSigningIn
+                        ? 'Menghubungkan ke Google...'
+                        : 'Masuk dengan Google (Sinkron Antar Perangkat)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onEnter}
+                    className="w-full py-2.5 px-4 rounded-lg bg-green-950/50 hover:bg-green-950/80 text-green-100 text-xs sm:text-sm font-semibold border border-green-700/50 transition-all"
+                  >
+                    Lanjut Mode Lokal Tanpa Akun &rarr;
+                  </button>
+                  <p className="text-[11px] text-emerald-100/80 leading-relaxed pt-1">
+                    Masuk dengan akun Google yang sama di komputer sekolah, komputer rumah, dan HP agar data otomatis sinkron.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </motion.div>

@@ -1,17 +1,45 @@
-import { useState, useEffect } from 'react';
-import { PackageSearch, PlusSquare, History, Home, Wifi, WifiOff, Maximize2, Minimize2, ClipboardCheck, Package } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import {
+  PackageSearch,
+  PlusSquare,
+  History,
+  Home,
+  Wifi,
+  WifiOff,
+  Maximize2,
+  Minimize2,
+  ClipboardCheck,
+  Package,
+  Cloud,
+  CloudOff,
+  LogIn,
+  LogOut,
+  UploadCloud,
+  CheckCircle2,
+  X,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
 import { Asset } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { getAssets, saveAsset, updateAsset, deleteAsset } from '../lib/storage';
+import {
+  deleteCloudAsset,
+  getLocalDataSummary,
+  LocalDataSummary,
+  migrateLocalDataToCloud,
+  saveCloudAsset,
+  subscribeCloudAssets,
+} from '../lib/cloudStorage';
 
 interface Props {
   onBackToHome: () => void;
 }
 
 export default function MainScreen({ onBackToHome }: Props) {
+  const { user, authReady, isSigningIn, authError, clearAuthError, signInWithGoogle, logout } = useAuth();
   const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi'>('inventaris');
   const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -20,9 +48,17 @@ export default function MainScreen({ onBackToHome }: Props) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
 
-  useEffect(() => {
-    loadAssets();
+  const [localSummary, setLocalSummary] = useState<LocalDataSummary | null>(null);
+  const [showMigrationBanner, setShowMigrationBanner] = useState(false);
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationSuccessMsg, setMigrationSuccessMsg] = useState<string | null>(null);
 
+  const loadLocalAssets = useCallback(async () => {
+    const data = await getAssets();
+    setAssets(data);
+  }, []);
+
+  useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
     const handleFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
@@ -38,6 +74,37 @@ export default function MainScreen({ onBackToHome }: Props) {
     };
   }, []);
 
+  // Subscribe to cloud assets when signed in; otherwise load local IndexedDB assets
+  useEffect(() => {
+    if (!authReady) return;
+
+    if (!user) {
+      setShowMigrationBanner(false);
+      void loadLocalAssets();
+      return;
+    }
+
+    const unsubscribe = subscribeCloudAssets(user.uid, (cloudAssets) => {
+      setAssets(cloudAssets);
+    });
+
+    const migratedFlagKey = `sim_migrated_${user.uid}`;
+    if (!localStorage.getItem(migratedFlagKey)) {
+      void getLocalDataSummary().then((summary) => {
+        const totalLocal =
+          summary.assetCount + summary.studentCount + summary.attendanceDaysCount;
+        if (totalLocal > 0) {
+          setLocalSummary(summary);
+          setShowMigrationBanner(true);
+        }
+      });
+    }
+
+    return () => {
+      unsubscribe();
+    };
+  }, [authReady, user, loadLocalAssets]);
+
   const toggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -50,18 +117,17 @@ export default function MainScreen({ onBackToHome }: Props) {
     }
   };
 
-  const loadAssets = async () => {
-    const data = await getAssets();
-    setAssets(data);
-  };
-
   const handleSave = async (asset: Asset) => {
-    if (editingAsset) {
-      await updateAsset(asset);
+    if (user) {
+      await saveCloudAsset(user.uid, asset);
     } else {
-      await saveAsset(asset);
+      if (editingAsset) {
+        await updateAsset(asset);
+      } else {
+        await saveAsset(asset);
+      }
+      await loadLocalAssets();
     }
-    await loadAssets();
     setEditingAsset(null);
     setActiveTab('history');
   };
@@ -72,8 +138,34 @@ export default function MainScreen({ onBackToHome }: Props) {
   };
 
   const handleDelete = async (id: string) => {
-    await deleteAsset(id);
-    await loadAssets();
+    if (user) {
+      await deleteCloudAsset(user.uid, id);
+    } else {
+      await deleteAsset(id);
+      await loadLocalAssets();
+    }
+  };
+
+  const handleMigrateLocalToCloud = async () => {
+    if (!user) return;
+    setIsMigrating(true);
+    try {
+      const migrated = await migrateLocalDataToCloud(user.uid);
+      localStorage.setItem(`sim_migrated_${user.uid}`, '1');
+      setShowMigrationBanner(false);
+      setMigrationSuccessMsg(
+        `Berhasil menyinkronkan ${migrated.assetCount} aset, ${migrated.studentCount} siswa, dan ${migrated.attendanceDaysCount} hari absensi ke Cloud!`
+      );
+    } finally {
+      setIsMigrating(false);
+    }
+  };
+
+  const handleDismissMigration = () => {
+    if (user) {
+      localStorage.setItem(`sim_migrated_${user.uid}`, '1');
+    }
+    setShowMigrationBanner(false);
   };
 
   return (
@@ -86,8 +178,8 @@ export default function MainScreen({ onBackToHome }: Props) {
       </div>
 
       <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-10">
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
             {logoExists ? (
               <motion.div
                 whileHover={{ scale: 1.06 }}
@@ -101,26 +193,70 @@ export default function MainScreen({ onBackToHome }: Props) {
                 />
               </motion.div>
             ) : (
-              <PackageSearch size={24} className="text-green-200 animate-bounce" />
+              <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
             )}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-              <h1 className="text-base sm:text-xl font-black tracking-wide leading-tight text-white text-3d-animated">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
+              <h1 className="text-base sm:text-xl font-black tracking-wide leading-tight text-white text-3d-animated truncate">
                 Sistem Informasi Madrasah
               </h1>
-              {isOnline ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50 w-fit">
-                  <Wifi size={10} className="sm:size-3 text-green-300" />
-                  <span>Online</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 w-fit animate-pulse">
-                  <WifiOff size={10} className="sm:size-3" />
-                  <span>Offline</span>
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {isOnline ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50 w-fit">
+                    <Wifi size={10} className="sm:size-3 text-green-300" />
+                    <span>Online</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 w-fit animate-pulse">
+                    <WifiOff size={10} className="sm:size-3" />
+                    <span>Offline</span>
+                  </span>
+                )}
+
+                {user ? (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-200 border border-emerald-400/40 w-fit"
+                    title={`Tersinkron ke akun ${user.email || user.displayName}`}
+                  >
+                    <Cloud size={11} className="text-emerald-300" />
+                    <span className="hidden md:inline">Cloud: {user.email}</span>
+                    <span className="md:hidden">Cloud Aktif</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-slate-900/40 text-slate-200 border border-slate-500/40 w-fit">
+                    <CloudOff size={11} className="text-slate-300" />
+                    <span>Lokal</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-2 shrink-0">
+            {user ? (
+              <button
+                type="button"
+                onClick={logout}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-green-950/60 hover:bg-green-950/90 rounded-lg text-sm font-bold border border-green-700/40 transition-all shadow-sm"
+                title={`Keluar (${user.email || 'Akun Google'})`}
+              >
+                <LogOut size={15} />
+                <span className="hidden lg:inline">Keluar Cloud</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isSigningIn || !isOnline}
+                onClick={signInWithGoogle}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-green-950 rounded-lg text-sm font-extrabold border border-yellow-300/60 transition-all shadow-sm"
+                title="Masuk Google untuk sinkronisasi otomatis antar perangkat"
+              >
+                <LogIn size={15} />
+                <span className="hidden sm:inline">
+                  {isSigningIn ? 'Masuk...' : 'Masuk Cloud'}
+                </span>
+              </button>
+            )}
+
             <button
               onClick={toggleFullscreen}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-sm font-bold border border-green-700/30 transition-all shadow-sm"
@@ -129,18 +265,77 @@ export default function MainScreen({ onBackToHome }: Props) {
               {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               <span className="hidden sm:inline">{isFullscreen ? 'Normal' : 'Layar Penuh'}</span>
             </button>
-            <button 
+            <button
               onClick={onBackToHome}
               className="flex items-center gap-2 px-3 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-sm font-bold border border-green-700/30 transition-all shadow-sm"
             >
               <Home size={16} />
-              <span>Beranda</span>
+              <span className="hidden sm:inline">Beranda</span>
             </button>
           </div>
         </div>
       </header>
 
       <main className="w-full flex-1 px-4 sm:px-6 lg:px-8 py-6 flex flex-col">
+        {authError && (
+          <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center justify-between gap-3">
+            <span>{authError}</span>
+            <button type="button" onClick={clearAuthError} className="p-1 hover:bg-red-100 rounded">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {showMigrationBanner && localSummary && user && (
+          <div className="mb-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <UploadCloud size={22} className="text-emerald-700 shrink-0 mt-0.5" />
+              <div className="text-sm text-emerald-950">
+                <p className="font-bold">Data Lokal Ditemukan di Perangkat Ini</p>
+                <p className="text-emerald-800 mt-0.5">
+                  Terdapat {localSummary.assetCount} aset, {localSummary.studentCount} siswa, dan{' '}
+                  {localSummary.attendanceDaysCount} hari absensi yang sebelumnya tersimpan offline.
+                  Unggah ke akun Cloud agar tampil di komputer &amp; HP lainnya?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={handleDismissMigration}
+                className="px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 rounded-lg transition-colors"
+              >
+                Lewati
+              </button>
+              <button
+                type="button"
+                disabled={isMigrating}
+                onClick={handleMigrateLocalToCloud}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-sm"
+              >
+                <UploadCloud size={15} />
+                <span>{isMigrating ? 'Mengunggah...' : 'Sinkronkan ke Cloud'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {migrationSuccessMsg && (
+          <div className="mb-4 p-3.5 rounded-xl bg-emerald-700 text-white text-sm flex items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 size={18} className="text-emerald-200 shrink-0" />
+              <span>{migrationSuccessMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMigrationSuccessMsg(null)}
+              className="p-1 hover:bg-emerald-600 rounded"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
         {/* Main Menu Switcher: Inventaris vs Absensi Siswa */}
         <div className="flex flex-wrap items-center gap-3 mb-6 pb-4 border-b border-slate-200">
           <button
@@ -176,8 +371,8 @@ export default function MainScreen({ onBackToHome }: Props) {
               <button
                 onClick={() => { setActiveTab('add'); setEditingAsset(null); }}
                 className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
-                  activeTab === 'add' 
-                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700' 
+                  activeTab === 'add'
+                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -185,12 +380,12 @@ export default function MainScreen({ onBackToHome }: Props) {
                 <span className="hidden sm:inline">{editingAsset ? 'Edit Aset' : 'Tambah Aset'}</span>
                 <span className="sm:hidden">{editingAsset ? 'Edit' : 'Tambah'}</span>
               </button>
-              
+
               <button
                 onClick={() => setActiveTab('history')}
                 className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
-                  activeTab === 'history' 
-                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700' 
+                  activeTab === 'history'
+                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -202,15 +397,15 @@ export default function MainScreen({ onBackToHome }: Props) {
 
             <div className="w-full flex-1">
               {activeTab === 'add' ? (
-                <AddAssetForm 
-                  onSave={handleSave} 
+                <AddAssetForm
+                  onSave={handleSave}
                   initialData={editingAsset || undefined}
                   onCancel={editingAsset ? () => { setEditingAsset(null); setActiveTab('history'); } : undefined}
                 />
               ) : (
-                <AssetHistory 
-                  assets={assets} 
-                  onEdit={handleEdit} 
+                <AssetHistory
+                  assets={assets}
+                  onEdit={handleEdit}
                   onDelete={handleDelete}
                 />
               )}

@@ -1,0 +1,182 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 150
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAsset(data, userId, assetId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'namaBarang', 'jenisBarang', 'jumlahBarang',
+          'kondisiBaik', 'kondisiRusakRingan', 'kondisiRusakBerat',
+          'kategoriBarang', 'sumberDana', 'tanggal', 'lokasiPenyimpanan',
+          'alokasiPenggunaan', 'gambar', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'namaBarang', 'jenisBarang', 'jumlahBarang',
+          'kondisiBaik', 'kondisiRusakRingan', 'kondisiRusakBerat',
+          'kategoriBarang', 'sumberDana', 'tanggal', 'lokasiPenyimpanan',
+          'alokasiPenggunaan', 'gambar', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == assetId
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && data.namaBarang is string && data.namaBarang.size() >= 1 && data.namaBarang.size() <= 150
+        && data.jenisBarang is string && data.jenisBarang.size() >= 1 && data.jenisBarang.size() <= 100
+        && data.jumlahBarang is number && data.jumlahBarang >= 0 && data.jumlahBarang <= 1000000
+        && data.kondisiBaik is number && data.kondisiBaik >= 0
+        && data.kondisiRusakRingan is number && data.kondisiRusakRingan >= 0
+        && data.kondisiRusakBerat is number && data.kondisiRusakBerat >= 0
+        && data.kategoriBarang is string && data.kategoriBarang.size() >= 1 && data.kategoriBarang.size() <= 100
+        && data.sumberDana is string && data.sumberDana.size() <= 100
+        && isValidDateStr(data.tanggal)
+        && data.lokasiPenyimpanan is string && data.lokasiPenyimpanan.size() <= 120
+        && data.alokasiPenggunaan is string && data.alokasiPenggunaan.size() <= 300
+        && data.gambar is string && data.gambar.size() <= 250000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, userId, studentId) {
+      return data.keys().hasAll(['id', 'ownerId', 'nomor', 'nama', 'kelas', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'nomor', 'nama', 'kelas', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == studentId
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && data.nomor is number && data.nomor >= 1 && data.nomor <= 100000
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150
+        && data.kelas is string && data.kelas.size() >= 1 && data.kelas.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceDay(data, userId, dateId) {
+      return data.keys().hasAll(['date', 'ownerId', 'records', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'ownerId', 'records', 'createdAt', 'updatedAt'])
+        && isValidDateStr(data.date) && data.date == dateId
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && data.records is map && data.records.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /assets/{assetId} {
+        allow get: if isOwner(userId) && isValidId(assetId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(assetId)
+          && isValidAsset(incoming(), userId, assetId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(assetId)
+          && isValidAsset(incoming(), userId, assetId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'namaBarang', 'jenisBarang', 'jumlahBarang',
+            'kondisiBaik', 'kondisiRusakRingan', 'kondisiRusakBerat',
+            'kategoriBarang', 'sumberDana', 'tanggal', 'lokasiPenyimpanan',
+            'alokasiPenggunaan', 'gambar', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(assetId);
+      }
+
+      match /students/{studentId} {
+        allow get: if isOwner(userId) && isValidId(studentId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), userId, studentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), userId, studentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nomor', 'nama', 'kelas', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(studentId);
+      }
+
+      match /attendance/{dateId} {
+        allow get: if isOwner(userId) && isValidDateStr(dateId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidDateStr(dateId)
+          && isValidAttendanceDay(incoming(), userId, dateId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidDateStr(dateId)
+          && isValidAttendanceDay(incoming(), userId, dateId)
+          && incoming().date == existing().date
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['records', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidDateStr(dateId);
+      }
+    }
+  }
+}

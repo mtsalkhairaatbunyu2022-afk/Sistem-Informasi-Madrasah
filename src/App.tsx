@@ -4,16 +4,23 @@
  */
 
 import { useState } from 'react';
-import WelcomeScreen from './components/WelcomeScreen';
+import ErrorBoundary from './components/ErrorBoundary';
 import MainScreen from './components/MainScreen';
+import WelcomeScreen from './components/WelcomeScreen';
+import { FirebaseProvider } from './context/AuthContext';
 
 export default function App() {
   const [hasEntered, setHasEntered] = useState(false);
 
-  if (!hasEntered) {
-    return <WelcomeScreen onEnter={() => setHasEntered(true)} />;
-  }
-
-  return <MainScreen onBackToHome={() => setHasEntered(false)} />;
+  return (
+    <ErrorBoundary>
+      <FirebaseProvider>
+        {!hasEntered ? (
+          <WelcomeScreen onEnter={() => setHasEntered(true)} />
+        ) : (
+          <MainScreen onBackToHome={() => setHasEntered(false)} />
+        )}
+      </FirebaseProvider>
+    </ErrorBoundary>
+  );
 }
-

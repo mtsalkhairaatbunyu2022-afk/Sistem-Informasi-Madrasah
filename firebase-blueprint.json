@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile for an authenticated user syncing across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Asset": {
+      "title": "Asset",
+      "description": "Madrasah inventory asset record synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaBarang": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "jenisBarang": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "jumlahBarang": {
+          "type": "number"
+        },
+        "kondisiBaik": {
+          "type": "number"
+        },
+        "kondisiRusakRingan": {
+          "type": "number"
+        },
+        "kondisiRusakBerat": {
+          "type": "number"
+        },
+        "kategoriBarang": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sumberDana": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tanggal": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "lokasiPenyimpanan": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "alokasiPenggunaan": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "gambar": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "namaBarang",
+        "jenisBarang",
+        "jumlahBarang",
+        "kondisiBaik",
+        "kondisiRusakRingan",
+        "kondisiRusakBerat",
+        "kategoriBarang",
+        "sumberDana",
+        "tanggal",
+        "lokasiPenyimpanan",
+        "alokasiPenggunaan",
+        "gambar",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student roster record synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nomor": {
+          "type": "number"
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "nomor", "nama", "kelas", "createdAt", "updatedAt"]
+    },
+    "AttendanceDay": {
+      "title": "AttendanceDay",
+      "description": "Daily attendance map (studentId -> H/I/S/A) keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "records": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "ownerId", "records", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile document."
+    },
+    "/users/{userId}/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/Asset" },
+      "description": "Inventory assets owned by the authenticated user."
+    },
+    "/users/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Students owned by the authenticated user."
+    },
+    "/users/{userId}/attendance/{dateId}": {
+      "schema": { "$ref": "#/entities/AttendanceDay" },
+      "description": "Daily student attendance records owned by the authenticated user."
+    }
+  }
+}

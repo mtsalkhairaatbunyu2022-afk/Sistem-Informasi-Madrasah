@@ -1,0 +1,466 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Unsubscribe,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import { getAssets, getAttendanceMap, getStudents } from './storage';
+
+const VALID_STATUSES: AttendanceStatus[] = ['H', 'I', 'S', 'A'];
+
+function clampStr(val: unknown, maxLen: number, fallback = ''): string {
+  const str = typeof val === 'string' ? val.trim() : String(val ?? '').trim();
+  const effective = str || fallback;
+  return effective.length > maxLen ? effective.slice(0, maxLen) : effective;
+}
+
+function clampNonNegInt(val: unknown, maxVal = 1000000): number {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.min(Math.floor(num), maxVal);
+}
+
+function sanitizeId(rawId: string | undefined): string {
+  const cleaned = (rawId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (cleaned.length > 0 && cleaned.length <= 128) {
+    return cleaned;
+  }
+  return crypto.randomUUID();
+}
+
+function sanitizeDateStr(rawDate: string | undefined): string {
+  if (rawDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawDate)) {
+    return rawDate;
+  }
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function buildAssetMutableFields(asset: Asset) {
+  const safeGambar =
+    typeof asset.gambar === 'string' && asset.gambar.length <= 250000
+      ? asset.gambar
+      : '';
+
+  return {
+    namaBarang: clampStr(asset.namaBarang, 150, 'Barang'),
+    jenisBarang: clampStr(asset.jenisBarang, 100, 'Lainnya'),
+    jumlahBarang: clampNonNegInt(asset.jumlahBarang, 1000000),
+    kondisiBaik: clampNonNegInt(asset.kondisiBaik, 1000000),
+    kondisiRusakRingan: clampNonNegInt(asset.kondisiRusakRingan, 1000000),
+    kondisiRusakBerat: clampNonNegInt(asset.kondisiRusakBerat, 1000000),
+    kategoriBarang: clampStr(asset.kategoriBarang, 100, 'Lainnya'),
+    sumberDana: clampStr(asset.sumberDana, 100, ''),
+    tanggal: sanitizeDateStr(asset.tanggal),
+    lokasiPenyimpanan: clampStr(asset.lokasiPenyimpanan, 120, ''),
+    alokasiPenggunaan: clampStr(asset.alokasiPenggunaan, 300, ''),
+    gambar: safeGambar,
+  };
+}
+
+function buildStudentMutableFields(student: Student) {
+  const nomorRaw = Number(student.nomor);
+  const nomor =
+    Number.isFinite(nomorRaw) && nomorRaw >= 1
+      ? Math.min(Math.floor(nomorRaw), 100000)
+      : 1;
+
+  return {
+    nomor,
+    nama: clampStr(student.nama, 150, 'Siswa'),
+    kelas: clampStr(student.kelas, 20, 'VII'),
+  };
+}
+
+function sanitizeDayRecords(
+  records: Record<string, AttendanceStatus>
+): Record<string, AttendanceStatus> {
+  const cleaned: Record<string, AttendanceStatus> = {};
+  let count = 0;
+  for (const [key, val] of Object.entries(records)) {
+    if (count >= 1000) break;
+    if (key && VALID_STATUSES.includes(val)) {
+      cleaned[key] = val;
+      count++;
+    }
+  }
+  return cleaned;
+}
+
+// --- Real-time Subscriptions (always gated on authReady && uid) ---
+
+export function subscribeCloudAssets(
+  uid: string,
+  onData: (assets: Asset[]) => void
+): Unsubscribe {
+  const colPath = `users/${uid}/assets`;
+  const q = query(
+    collection(db, 'users', uid, 'assets'),
+    where('ownerId', '==', uid),
+    limit(500)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: Asset[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: String(d.id || docSnap.id),
+          namaBarang: String(d.namaBarang || ''),
+          jenisBarang: String(d.jenisBarang || ''),
+          jumlahBarang: Number(d.jumlahBarang || 0),
+          kondisiBaik: Number(d.kondisiBaik || 0),
+          kondisiRusakRingan: Number(d.kondisiRusakRingan || 0),
+          kondisiRusakBerat: Number(d.kondisiRusakBerat || 0),
+          kategoriBarang: String(d.kategoriBarang || ''),
+          sumberDana: String(d.sumberDana || ''),
+          tanggal: String(d.tanggal || ''),
+          lokasiPenyimpanan: String(d.lokasiPenyimpanan || ''),
+          alokasiPenggunaan: String(d.alokasiPenggunaan || ''),
+          gambar: String(d.gambar || ''),
+        };
+      });
+      items.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, colPath);
+    }
+  );
+}
+
+export function subscribeCloudStudents(
+  uid: string,
+  onData: (students: Student[]) => void
+): Unsubscribe {
+  const colPath = `users/${uid}/students`;
+  const q = query(
+    collection(db, 'users', uid, 'students'),
+    where('ownerId', '==', uid),
+    limit(500)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: Student[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: String(d.id || docSnap.id),
+          nomor: Number(d.nomor || 1),
+          nama: String(d.nama || ''),
+          kelas: String(d.kelas || 'VII'),
+        };
+      });
+      items.sort((a, b) => a.nomor - b.nomor);
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, colPath);
+    }
+  );
+}
+
+export function subscribeCloudAttendance(
+  uid: string,
+  onData: (map: AttendanceMap) => void
+): Unsubscribe {
+  const colPath = `users/${uid}/attendance`;
+  const q = query(
+    collection(db, 'users', uid, 'attendance'),
+    where('ownerId', '==', uid),
+    limit(500)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const nextMap: AttendanceMap = {};
+      snapshot.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        const dateStr = sanitizeDateStr(String(d.date || docSnap.id));
+        const rawRecords = (d.records || {}) as Record<string, AttendanceStatus>;
+        const cleaned = sanitizeDayRecords(rawRecords);
+        if (Object.keys(cleaned).length > 0) {
+          nextMap[dateStr] = cleaned;
+        }
+      });
+      onData(nextMap);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, colPath);
+    }
+  );
+}
+
+// --- Cloud CRUD Operations ---
+
+export async function saveCloudAsset(uid: string, asset: Asset): Promise<void> {
+  const id = sanitizeId(asset.id);
+  const path = `users/${uid}/assets/${id}`;
+  const docRef = doc(db, 'users', uid, 'assets', id);
+  const mutable = buildAssetMutableFields(asset);
+
+  try {
+    const existing = await getDoc(docRef);
+    if (existing.exists()) {
+      await updateDoc(docRef, {
+        ...mutable,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id,
+        ownerId: uid,
+        ...mutable,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudAsset(uid: string, assetId: string): Promise<void> {
+  const id = sanitizeId(assetId);
+  const path = `users/${uid}/assets/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'assets', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addCloudStudent(uid: string, student: Student): Promise<void> {
+  const id = sanitizeId(student.id);
+  const path = `users/${uid}/students/${id}`;
+  const docRef = doc(db, 'users', uid, 'students', id);
+  const mutable = buildStudentMutableFields(student);
+
+  try {
+    await setDoc(docRef, {
+      id,
+      ownerId: uid,
+      ...mutable,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCloudStudent(uid: string, student: Student): Promise<void> {
+  const id = sanitizeId(student.id);
+  const path = `users/${uid}/students/${id}`;
+  const docRef = doc(db, 'users', uid, 'students', id);
+  const mutable = buildStudentMutableFields(student);
+
+  try {
+    await updateDoc(docRef, {
+      ...mutable,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudStudent(uid: string, studentId: string): Promise<void> {
+  const id = sanitizeId(studentId);
+  const path = `users/${uid}/students/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'students', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function replaceCloudStudents(uid: string, nextStudents: Student[]): Promise<void> {
+  const colPath = `users/${uid}/students`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'students'),
+      where('ownerId', '==', uid),
+      limit(500)
+    );
+    const existingSnap = await getDocs(q);
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const normalizedNext = nextStudents.map((s) => ({
+      ...s,
+      id: sanitizeId(s.id),
+    }));
+    const nextIds = new Set(normalizedNext.map((s) => s.id));
+
+    let currentBatch = writeBatch(db);
+    let opCount = 0;
+    const batches = [currentBatch];
+
+    const enqueue = (fn: (b: ReturnType<typeof writeBatch>) => void) => {
+      if (opCount >= 400) {
+        currentBatch = writeBatch(db);
+        batches.push(currentBatch);
+        opCount = 0;
+      }
+      fn(currentBatch);
+      opCount++;
+    };
+
+    for (const docSnap of existingSnap.docs) {
+      if (!nextIds.has(docSnap.id)) {
+        enqueue((b) => b.delete(docSnap.ref));
+      }
+    }
+
+    for (const student of normalizedNext) {
+      const ref = doc(db, 'users', uid, 'students', student.id);
+      const mutable = buildStudentMutableFields(student);
+      if (existingIds.has(student.id)) {
+        enqueue((b) =>
+          b.update(ref, {
+            ...mutable,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else {
+        enqueue((b) =>
+          b.set(ref, {
+            id: student.id,
+            ownerId: uid,
+            ...mutable,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    }
+
+    for (const b of batches) {
+      await b.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, colPath);
+  }
+}
+
+export async function saveCloudDayAttendance(
+  uid: string,
+  date: string,
+  dayRecord: Record<string, AttendanceStatus>
+): Promise<void> {
+  const safeDate = sanitizeDateStr(date);
+  const cleanedIncoming = sanitizeDayRecords(dayRecord);
+  if (Object.keys(cleanedIncoming).length === 0) return;
+
+  const path = `users/${uid}/attendance/${safeDate}`;
+  const docRef = doc(db, 'users', uid, 'attendance', safeDate);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      const existingRecords = sanitizeDayRecords(
+        (existingData.records || {}) as Record<string, AttendanceStatus>
+      );
+      const merged = sanitizeDayRecords({
+        ...existingRecords,
+        ...cleanedIncoming,
+      });
+      await updateDoc(docRef, {
+        records: merged,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        date: safeDate,
+        ownerId: uid,
+        records: cleanedIncoming,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// --- Local IndexedDB Detection & One-Click Cloud Migration ---
+
+export interface LocalDataSummary {
+  assetCount: number;
+  studentCount: number;
+  attendanceDaysCount: number;
+}
+
+export async function getLocalDataSummary(): Promise<LocalDataSummary> {
+  const [assets, students, attendanceMap] = await Promise.all([
+    getAssets(),
+    getStudents(),
+    getAttendanceMap(),
+  ]);
+  return {
+    assetCount: assets.length,
+    studentCount: students.length,
+    attendanceDaysCount: Object.keys(attendanceMap).length,
+  };
+}
+
+export async function migrateLocalDataToCloud(uid: string): Promise<LocalDataSummary> {
+  const [assets, students, attendanceMap] = await Promise.all([
+    getAssets(),
+    getStudents(),
+    getAttendanceMap(),
+  ]);
+
+  for (const asset of assets) {
+    await saveCloudAsset(uid, asset);
+  }
+
+  for (const student of students) {
+    const id = sanitizeId(student.id);
+    const ref = doc(db, 'users', uid, 'students', id);
+    const path = `users/${uid}/students/${id}`;
+    const mutable = buildStudentMutableFields(student);
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          id,
+          ownerId: uid,
+          ...mutable,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  for (const [dateStr, dayRecord] of Object.entries(attendanceMap)) {
+    await saveCloudDayAttendance(uid, dateStr, dayRecord);
+  }
+
+  return {
+    assetCount: assets.length,
+    studentCount: students.length,
+    attendanceDaysCount: Object.keys(attendanceMap).length,
+  };
+}

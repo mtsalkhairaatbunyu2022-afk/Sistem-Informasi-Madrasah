@@ -206,13 +206,57 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
     setFormData({ ...formData, [e.target.name]: val });
   };
 
+  const compressImageDataUrl = (sourceDataUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const renderAt = (maxDim: number, quality: number): string => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, width);
+          canvas.height = Math.max(1, height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return sourceDataUrl;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let result = renderAt(720, 0.72);
+        if (result.length > 180000) {
+          result = renderAt(540, 0.6);
+        }
+        if (result.length > 220000) {
+          result = renderAt(400, 0.5);
+        }
+        resolve(result.length <= 240000 ? result : '');
+      };
+      img.onerror = () => resolve('');
+      img.src = sourceDataUrl;
+    });
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-        setFormData({ ...formData, gambar: reader.result as string });
+      reader.onloadend = async () => {
+        const raw = reader.result as string;
+        const compressed = await compressImageDataUrl(raw);
+        if (!compressed) {
+          setError('Ukuran gambar terlalu besar untuk disimpan. Silakan pilih gambar lain.');
+          return;
+        }
+        setImagePreview(compressed);
+        setFormData((prev) => ({ ...prev, gambar: compressed }));
       };
       reader.readAsDataURL(file);
     }
@@ -238,7 +282,7 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
     setIsCameraOpen(false);
   };
 
-  const captureImage = () => {
+  const captureImage = async () => {
     if (videoRef.current) {
       const canvas = document.createElement('canvas');
       canvas.width = videoRef.current.videoWidth;
@@ -246,9 +290,12 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(videoRef.current, 0, 0);
-        const dataUrl = canvas.toDataURL('image/jpeg');
-        setImagePreview(dataUrl);
-        setFormData({ ...formData, gambar: dataUrl });
+        const rawDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        const compressed = await compressImageDataUrl(rawDataUrl);
+        if (compressed) {
+          setImagePreview(compressed);
+          setFormData((prev) => ({ ...prev, gambar: compressed }));
+        }
         closeCamera();
       }
     }
