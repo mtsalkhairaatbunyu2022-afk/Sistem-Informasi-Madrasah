@@ -94,7 +94,7 @@ export default function MainScreen({ onBackToHome }: Props) {
                 className="h-12 w-12 rounded-xl bg-white shadow-md border border-emerald-400/60 overflow-hidden cursor-pointer shrink-0 p-0.5 flex items-center justify-center"
               >
                 <img
-                  src="./LOGO%20ALKHAIRAAT%20KEREN.png"
+                  src="/LOGO%20ALKHAIRAAT%20KEREN.png"
                   alt="Logo"
                   className="h-full w-full object-contain"
                   onError={() => setLogoExists(false)}
