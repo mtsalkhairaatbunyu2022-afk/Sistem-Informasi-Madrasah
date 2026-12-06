@@ -111,7 +111,7 @@ export default function AttendanceManager() {
   useEffect(() => {
     if (!authReady) return;
 
-    if (!user) {
+    if (!user || !user.emailVerified) {
       void loadLocalData();
       return;
     }

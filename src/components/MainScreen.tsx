@@ -11,12 +11,11 @@ import {
   ClipboardCheck,
   Package,
   Cloud,
-  CloudOff,
-  LogIn,
   LogOut,
   UploadCloud,
   CheckCircle2,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
@@ -24,6 +23,7 @@ import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
 import { Asset } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { useAppUpdate } from '../context/UpdateContext';
 import { getAssets, saveAsset, updateAsset, deleteAsset } from '../lib/storage';
 import {
   deleteCloudAsset,
@@ -39,7 +39,8 @@ interface Props {
 }
 
 export default function MainScreen({ onBackToHome }: Props) {
-  const { user, authReady, isSigningIn, authError, clearAuthError, signInWithGoogle, logout } = useAuth();
+  const { user, authReady, authError, clearAuthMessages, logout } = useAuth();
+  const { updateAvailable, isChecking, isUpdating, checkForUpdates, applyUpdate } = useAppUpdate();
   const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi'>('inventaris');
   const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -74,11 +75,11 @@ export default function MainScreen({ onBackToHome }: Props) {
     };
   }, []);
 
-  // Subscribe to cloud assets when signed in; otherwise load local IndexedDB assets
+  // Subscribe to cloud assets when signed in & verified
   useEffect(() => {
     if (!authReady) return;
 
-    if (!user) {
+    if (!user || !user.emailVerified) {
       setShowMigrationBanner(false);
       void loadLocalAssets();
       return;
@@ -212,19 +213,14 @@ export default function MainScreen({ onBackToHome }: Props) {
                   </span>
                 )}
 
-                {user ? (
+                {user && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-200 border border-emerald-400/40 w-fit"
                     title={`Tersinkron ke akun ${user.email || user.displayName}`}
                   >
                     <Cloud size={11} className="text-emerald-300" />
-                    <span className="hidden md:inline">Cloud: {user.email}</span>
+                    <span className="hidden md:inline">{user.email}</span>
                     <span className="md:hidden">Cloud Aktif</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-slate-900/40 text-slate-200 border border-slate-500/40 w-fit">
-                    <CloudOff size={11} className="text-slate-300" />
-                    <span>Lokal</span>
                   </span>
                 )}
               </div>
@@ -232,30 +228,48 @@ export default function MainScreen({ onBackToHome }: Props) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {user ? (
-              <button
-                type="button"
-                onClick={logout}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-green-950/60 hover:bg-green-950/90 rounded-lg text-sm font-bold border border-green-700/40 transition-all shadow-sm"
-                title={`Keluar (${user.email || 'Akun Google'})`}
-              >
-                <LogOut size={15} />
-                <span className="hidden lg:inline">Keluar Cloud</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isSigningIn || !isOnline}
-                onClick={signInWithGoogle}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-green-950 rounded-lg text-sm font-extrabold border border-yellow-300/60 transition-all shadow-sm"
-                title="Masuk Google untuk sinkronisasi otomatis antar perangkat"
-              >
-                <LogIn size={15} />
-                <span className="hidden sm:inline">
-                  {isSigningIn ? 'Masuk...' : 'Masuk Cloud'}
-                </span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/90 hover:bg-red-700 text-white rounded-lg text-sm font-bold border border-red-400/40 transition-all shadow-sm"
+              title={`Keluar dari akun (${user?.email || ''})`}
+            >
+              <LogOut size={15} />
+              <span>Keluar</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isChecking || isUpdating}
+              onClick={() => (updateAvailable ? void applyUpdate() : void checkForUpdates(true))}
+              className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold border transition-all shadow-sm ${
+                updateAvailable
+                  ? 'bg-amber-400 hover:bg-amber-300 text-green-950 border-yellow-300'
+                  : 'bg-green-900/60 hover:bg-green-900/80 text-white border-green-700/30'
+              }`}
+              title={
+                updateAvailable
+                  ? 'Pembaruan tersedia! Klik untuk memperbarui aplikasi'
+                  : 'Periksa pembaruan menu atau fitur terbaru'
+              }
+            >
+              <RefreshCw
+                size={15}
+                className={isChecking || isUpdating ? 'animate-spin' : ''}
+              />
+              <span className="hidden sm:inline">
+                {isUpdating
+                  ? 'Memperbarui...'
+                  : updateAvailable
+                  ? 'Update Tersedia'
+                  : isChecking
+                  ? 'Mengecek...'
+                  : 'Cek Update'}
+              </span>
+              {updateAvailable && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-emerald-800 animate-pulse" />
+              )}
+            </button>
 
             <button
               onClick={toggleFullscreen}
@@ -280,7 +294,7 @@ export default function MainScreen({ onBackToHome }: Props) {
         {authError && (
           <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center justify-between gap-3">
             <span>{authError}</span>
-            <button type="button" onClick={clearAuthError} className="p-1 hover:bg-red-100 rounded">
+            <button type="button" onClick={clearAuthMessages} className="p-1 hover:bg-red-100 rounded">
               <X size={16} />
             </button>
           </div>

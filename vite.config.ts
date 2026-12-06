@@ -4,6 +4,57 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const BUILD_VERSION = String(Date.now());
+const BUILD_TIME = new Date().toISOString();
+
+function emitVersionJsonPlugin() {
+  const payload = JSON.stringify(
+    { version: BUILD_VERSION, builtAt: BUILD_TIME },
+    null,
+    2
+  );
+
+  return {
+    name: 'emit-version-json',
+    configureServer(server: {
+      middlewares: {
+        use: (
+          fn: (
+            req: { url?: string },
+            res: {
+              statusCode: number;
+              setHeader: (k: string, v: string) => void;
+              end: (body: string) => void;
+            },
+            next: () => void
+          ) => void
+        ) => void;
+      };
+    }) {
+      server.middlewares.use((req, res, next) => {
+        const url = req.url || '';
+        if (url === '/version.json' || url.startsWith('/version.json?')) {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+          res.end(payload);
+          return;
+        }
+        next();
+      });
+    },
+    generateBundle(this: {
+      emitFile: (file: { type: 'asset'; fileName: string; source: string }) => void;
+    }) {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: payload,
+      });
+    },
+  };
+}
+
 function cleanupStaleDevSwPlugin() {
   const killerSw = `
 self.addEventListener('install', () => {
@@ -56,12 +107,16 @@ self.addEventListener('activate', (event) => {
 
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
+    },
     plugins: [
       cleanupStaleDevSwPlugin(),
+      emitVersionJsonPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'LOGO ALKHAIRAAT KEREN.png',
           'apple-touch-icon.png',
@@ -105,13 +160,16 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['assets/aistudio/**'],
+          globIgnores: ['assets/aistudio/**', 'version.json'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/version\.json/],
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
           runtimeCaching: [
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
