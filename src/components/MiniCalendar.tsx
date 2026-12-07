@@ -63,7 +63,12 @@ export default function MiniCalendar({
   onViewMonthChange,
 }: Props) {
   const [viewYear, setViewYear] = useState(() => Number(selectedDate.split('-')[0]) || new Date().getFullYear());
-  const [viewMonth, setViewMonth] = useState(() => (Number(selectedDate.split('-')[1]) - 1) || new Date().getMonth());
+  const [viewMonth, setViewMonth] = useState(() => {
+    const parsedMonth = Number(selectedDate.split('-')[1]);
+    return Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+      ? parsedMonth - 1
+      : new Date().getMonth();
+  });
 
   useEffect(() => {
     onViewMonthChange?.(viewYear, viewMonth);

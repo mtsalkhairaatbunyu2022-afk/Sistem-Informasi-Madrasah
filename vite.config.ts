@@ -119,6 +119,8 @@ export default defineConfig(() => {
         registerType: 'prompt',
         includeAssets: [
           'LOGO ALKHAIRAAT KEREN.png',
+          'logo.png',
+          'assets/aistudio/Kementerian_Agama_new_logo_f9b3eec1.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -160,7 +162,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['assets/aistudio/**', 'version.json'],
+          globIgnores: ['assets/aistudio/image_*', 'version.json'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/version\.json/],

@@ -162,15 +162,55 @@ export interface StudentAttendanceCounts {
   A: number;
 }
 
+export type SemesterType = 'ganjil' | 'genap';
+
+export function getCurrentAcademicContext(): {
+  academicStartYear: number;
+  semester: SemesterType;
+} {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1; // 1..12
+  if (month >= 7) {
+    return { academicStartYear: year, semester: 'ganjil' };
+  }
+  return { academicStartYear: year - 1, semester: 'genap' };
+}
+
+export function getSemesterMonthPrefixes(
+  academicStartYear: number,
+  semester: SemesterType
+): string[] {
+  if (semester === 'ganjil') {
+    return ['07', '08', '09', '10', '11', '12'].map(
+      (m) => `${academicStartYear}-${m}`
+    );
+  }
+  return ['01', '02', '03', '04', '05', '06'].map(
+    (m) => `${academicStartYear + 1}-${m}`
+  );
+}
+
+export function matchesMonthFilter(
+  dateStr: string,
+  monthFilter?: string | string[]
+): boolean {
+  if (!monthFilter) return true;
+  if (Array.isArray(monthFilter)) {
+    return monthFilter.some((prefix) => dateStr.startsWith(prefix));
+  }
+  return dateStr.startsWith(monthFilter);
+}
+
 export function computeStudentAttendanceCounts(
   studentId: string,
   attendanceMap: AttendanceMap,
-  monthPrefix?: string
+  monthFilter?: string | string[]
 ): StudentAttendanceCounts {
   const counts: StudentAttendanceCounts = { H: 0, I: 0, S: 0, A: 0 };
 
   Object.entries(attendanceMap).forEach(([date, dayRecords]) => {
-    if (monthPrefix && !date.startsWith(monthPrefix)) return;
+    if (!matchesMonthFilter(date, monthFilter)) return;
     const status = dayRecords[studentId];
     if (status === 'H') counts.H++;
     else if (status === 'I') counts.I++;
@@ -252,3 +292,111 @@ export async function exportAttendanceRecapToExcel(
   const suffix = options?.fileSuffix ? `_${options.fileSuffix}` : '';
   saveAs(new Blob([buffer]), `Rekap_Absensi_Siswa${suffix}.xlsx`);
 }
+
+export async function exportAttendanceSemesterRecapToExcel(
+  students: Student[],
+  attendanceMap: AttendanceMap,
+  options: {
+    academicStartYear: number;
+    semester: SemesterType;
+    gradeLabel?: string;
+  }
+): Promise<void> {
+  const { academicStartYear, semester, gradeLabel } = options;
+  const monthPrefixes = getSemesterMonthPrefixes(academicStartYear, semester);
+  const semesterTitle = semester === 'ganjil' ? 'GANJIL' : 'GENAP';
+  const periodLabel =
+    semester === 'ganjil'
+      ? `Juli - Desember ${academicStartYear}`
+      : `Januari - Juni ${academicStartYear + 1}`;
+  const academicYearLabel = `${academicStartYear}/${academicStartYear + 1}`;
+
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet(`Semester ${semesterTitle}`);
+
+  worksheet.mergeCells('A1:I1');
+  worksheet.getCell('A1').value = `REKAP ABSENSI SEMESTER ${semesterTitle} (${periodLabel})`;
+  worksheet.getCell('A1').font = { bold: true, size: 13, color: { argb: 'FF065F46' } };
+  worksheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
+  worksheet.getRow(1).height = 24;
+
+  worksheet.mergeCells('A2:I2');
+  worksheet.getCell('A2').value = `MTs Al-Khairaat Bunyu · Tahun Pelajaran ${academicYearLabel}${gradeLabel ? ` · ${gradeLabel}` : ''}`;
+  worksheet.getCell('A2').font = { italic: true, size: 10, color: { argb: 'FF475569' } };
+  worksheet.getCell('A2').alignment = { vertical: 'middle', horizontal: 'center' };
+  worksheet.getRow(2).height = 18;
+
+  worksheet.columns = [
+    { key: 'nomor', width: 10 },
+    { key: 'nama', width: 34 },
+    { key: 'kelas', width: 12 },
+    { key: 'h', width: 10 },
+    { key: 'i', width: 10 },
+    { key: 's', width: 10 },
+    { key: 'a', width: 10 },
+    { key: 'total', width: 12 },
+    { key: 'persen', width: 16 },
+  ];
+
+  const headerRow = worksheet.getRow(4);
+  headerRow.values = ['NOMOR', 'NAMA', 'KELAS', 'H', 'I', 'S', 'A', 'TOTAL', 'KEHADIRAN (%)'];
+  headerRow.height = 24;
+  headerRow.eachCell(cell => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF065F46' },
+    };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border = {
+      top: { style: 'thin' },
+      left: { style: 'thin' },
+      bottom: { style: 'thin' },
+      right: { style: 'thin' },
+    };
+  });
+
+  students.forEach(student => {
+    const counts = computeStudentAttendanceCounts(
+      student.id,
+      attendanceMap,
+      monthPrefixes
+    );
+    const total = counts.H + counts.I + counts.S + counts.A;
+    const persen = total > 0 ? `${Math.round((counts.H / total) * 100)}%` : '0%';
+
+    const row = worksheet.addRow({
+      nomor: student.nomor,
+      nama: student.nama,
+      kelas: student.kelas,
+      h: counts.H,
+      i: counts.I,
+      s: counts.S,
+      a: counts.A,
+      total,
+      persen,
+    });
+
+    row.eachCell((cell, colNumber) => {
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: colNumber === 2 ? 'left' : 'center',
+      };
+    });
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const gradeSuffix = gradeLabel ? `_${gradeLabel.replace(/\s+/g, '_')}` : '';
+  saveAs(
+    new Blob([buffer]),
+    `Rekap_Semester_${semester === 'ganjil' ? 'Ganjil' : 'Genap'}_${academicStartYear}_${academicStartYear + 1}${gradeSuffix}.xlsx`
+  );
+}
+

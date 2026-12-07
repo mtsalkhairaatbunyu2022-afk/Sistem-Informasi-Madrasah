@@ -2,10 +2,12 @@ import { getApps, initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   Firestore,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
@@ -27,10 +29,21 @@ try {
     firebaseConfig.firestoreDatabaseId
   );
 } catch {
-  firestoreInstance = getFirestore(
-    firebaseApp,
-    firebaseConfig.firestoreDatabaseId
-  );
+  try {
+    firestoreInstance = initializeFirestore(
+      firebaseApp,
+      {
+        localCache: memoryLocalCache(),
+        experimentalForceLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    firestoreInstance = getFirestore(
+      firebaseApp,
+      firebaseConfig.firestoreDatabaseId
+    );
+  }
 }
 
 export const db = firestoreInstance;
@@ -90,15 +103,45 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function delay(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 async function testConnection() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+
+  // Allow browser tab lease & network stack to settle after reload/HMR
+  await delay(800);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+    try {
+      await enableNetwork(db);
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return;
+    } catch (error) {
+      const isOfflineMsg =
+        error instanceof Error && error.message.includes('the client is offline');
+
+      if (!isOfflineMsg) {
+        // Permission denied or connected response proves Firestore backend is reachable
+        return;
+      }
+
+      if (attempt === 0) {
+        await delay(2500);
+        continue;
+      }
+
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        console.error('Please check your Firebase configuration.');
+      }
     }
   }
 }

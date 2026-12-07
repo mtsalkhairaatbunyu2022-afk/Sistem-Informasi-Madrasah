@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { CalendarPlus, Eraser, RotateCcw, Save, X } from 'lucide-react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
+import { matchesMonthFilter } from '../lib/attendanceExcel';
 import { formatIndonesianDate, getTodayDateStr } from './MiniCalendar';
 
 interface StudentAttendanceEditModalProps {
   student: Student;
   attendanceMap: AttendanceMap;
-  activeMonthFilter?: string;
+  activeMonthFilter?: string | string[];
   scopeLabel: string;
   onClose: () => void;
   onSave: (studentId: string, changes: Record<string, AttendanceStatus | null>) => Promise<void>;
@@ -65,7 +66,7 @@ export default function StudentAttendanceEditModal({
   const allSortedDates = useMemo(() => {
     const dateSet = new Set<string>(customDates);
     Object.keys(attendanceMap).forEach((date) => {
-      if (!effectiveMonthPrefix || date.startsWith(effectiveMonthPrefix)) {
+      if (matchesMonthFilter(date, effectiveMonthPrefix)) {
         dateSet.add(date);
       }
     });
@@ -102,7 +103,7 @@ export default function StudentAttendanceEditModal({
     if (!customDates.includes(newDateInput)) {
       setCustomDates((prev) => [newDateInput, ...prev]);
     }
-    if (effectiveMonthPrefix && !newDateInput.startsWith(effectiveMonthPrefix)) {
+    if (!matchesMonthFilter(newDateInput, effectiveMonthPrefix)) {
       setShowAllDates(true);
     }
     setStatusFilter('ALL');
@@ -126,7 +127,7 @@ export default function StudentAttendanceEditModal({
     ]);
 
     datePool.forEach((date) => {
-      if (effectiveMonthPrefix && !date.startsWith(effectiveMonthPrefix)) return;
+      if (!matchesMonthFilter(date, effectiveMonthPrefix)) return;
       const st = Object.prototype.hasOwnProperty.call(draftChanges, date)
         ? draftChanges[date]
         : (attendanceMap[date]?.[student.id] ?? null);
