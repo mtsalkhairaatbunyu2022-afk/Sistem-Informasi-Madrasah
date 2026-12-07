@@ -215,12 +215,13 @@ export default function MainScreen({ onBackToHome }: Props) {
 
                 {user && (
                   <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-200 border border-emerald-400/40 w-fit"
-                    title={`Tersinkron ke akun ${user.email || user.displayName}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[200px] sm:max-w-xs"
+                    title={`Akun aktif: ${user.displayName || ''} (${user.email || ''})`}
                   >
-                    <Cloud size={11} className="text-emerald-300" />
-                    <span className="hidden md:inline">{user.email}</span>
-                    <span className="md:hidden">Cloud Aktif</span>
+                    <Cloud size={11} className="text-emerald-300 shrink-0" />
+                    <span className="truncate">
+                      {user.displayName ? `${user.displayName} (${user.email})` : user.email}
+                    </span>
                   </span>
                 )}
               </div>

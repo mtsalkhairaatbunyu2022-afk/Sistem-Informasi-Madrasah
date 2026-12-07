@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -15,6 +15,8 @@ import {
   UserPlus,
   Wifi,
   WifiOff,
+  X,
+  ChevronRight,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
@@ -22,6 +24,42 @@ import { useAppUpdate } from '../context/UpdateContext';
 
 interface Props {
   onEnter: () => void;
+}
+
+interface SavedAccount {
+  email: string;
+  displayName: string;
+  lastUsedAt: number;
+}
+
+const SAVED_ACCOUNTS_KEY = 'sim_saved_accounts_v1';
+
+function loadSavedAccounts(): SavedAccount[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is SavedAccount =>
+          Boolean(item) &&
+          typeof item.email === 'string' &&
+          item.email.includes('@') &&
+          typeof item.displayName === 'string'
+      )
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedAccounts(accounts: SavedAccount[]) {
+  try {
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts.slice(0, 8)));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export default function WelcomeScreen({ onEnter }: Props) {
@@ -52,6 +90,16 @@ export default function WelcomeScreen({ onEnter }: Props) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  // Saved quick-pick accounts on this device (stores ONLY displayName & email, never password)
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(loadSavedAccounts);
+  const [selectedAccount, setSelectedAccount] = useState<SavedAccount | null>(() => {
+    const initial = loadSavedAccounts();
+    return initial.length === 1 ? initial[0] : null;
+  });
+  const [useManualEmail, setUseManualEmail] = useState<boolean>(() => loadSavedAccounts().length === 0);
+  const [rememberAccount, setRememberAccount] = useState(true);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
@@ -65,6 +113,76 @@ export default function WelcomeScreen({ onEnter }: Props) {
     };
   }, []);
 
+  const addOrUpdateSavedAccount = (accountEmail: string, displayName: string) => {
+    const normalizedEmail = accountEmail.trim();
+    if (!normalizedEmail) return;
+    const cleanName = displayName.trim() || normalizedEmail.split('@')[0];
+    const entry: SavedAccount = {
+      email: normalizedEmail,
+      displayName: cleanName,
+      lastUsedAt: Date.now(),
+    };
+
+    setSavedAccounts((prev) => {
+      const filtered = prev.filter(
+        (acc) => acc.email.toLowerCase() !== normalizedEmail.toLowerCase()
+      );
+      const next: SavedAccount[] = [entry, ...filtered].slice(0, 8);
+      persistSavedAccounts(next);
+      return next;
+    });
+    setSelectedAccount(entry);
+    setUseManualEmail(false);
+  };
+
+  // Automatically remember verified user on this device when logged in
+  useEffect(() => {
+    if (user && user.emailVerified && user.email && rememberAccount) {
+      addOrUpdateSavedAccount(
+        user.email,
+        user.displayName || user.email.split('@')[0]
+      );
+    }
+  }, [user, rememberAccount]);
+
+  // Auto-focus password field when user clicks a saved account
+  useEffect(() => {
+    if (selectedAccount && authMode === 'login' && !useManualEmail) {
+      window.setTimeout(() => {
+        passwordInputRef.current?.focus();
+      }, 60);
+    }
+  }, [selectedAccount, authMode, useManualEmail]);
+
+  const handleRemoveSavedAccount = (
+    e: React.MouseEvent,
+    accountEmail: string
+  ) => {
+    e.stopPropagation();
+    setSavedAccounts((prev) => {
+      const next = prev.filter(
+        (acc) => acc.email.toLowerCase() !== accountEmail.toLowerCase()
+      );
+      persistSavedAccounts(next);
+      if (selectedAccount?.email.toLowerCase() === accountEmail.toLowerCase()) {
+        setSelectedAccount(next.length === 1 ? next[0] : null);
+      }
+      if (next.length === 0) {
+        setUseManualEmail(true);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectSavedAccount = (acc: SavedAccount) => {
+    setLocalError(null);
+    clearAuthMessages();
+    setSelectedAccount(acc);
+    setEmail(acc.email);
+    setPassword('');
+    setUseManualEmail(false);
+  };
+
   const switchMode = (mode: 'login' | 'register') => {
     setAuthMode(mode);
     setLocalError(null);
@@ -74,8 +192,16 @@ export default function WelcomeScreen({ onEnter }: Props) {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
-    const signedUser = await signInWithEmail(email, password);
+    const targetEmail =
+      !useManualEmail && selectedAccount ? selectedAccount.email : email;
+    const signedUser = await signInWithEmail(targetEmail, password);
     if (signedUser && signedUser.emailVerified) {
+      if (rememberAccount && signedUser.email) {
+        addOrUpdateSavedAccount(
+          signedUser.email,
+          signedUser.displayName || signedUser.email.split('@')[0]
+        );
+      }
       setPassword('');
       onEnter();
     }
@@ -97,6 +223,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
 
     const createdUser = await registerWithEmail(nama, email, password);
     if (createdUser) {
+      addOrUpdateSavedAccount(email, nama);
       setPassword('');
       setConfirmPassword('');
     }
@@ -106,6 +233,12 @@ export default function WelcomeScreen({ onEnter }: Props) {
     setLocalError(null);
     const signedUser = await signInWithGoogle();
     if (signedUser && signedUser.emailVerified) {
+      if (signedUser.email) {
+        addOrUpdateSavedAccount(
+          signedUser.email,
+          signedUser.displayName || signedUser.email.split('@')[0]
+        );
+      }
       onEnter();
     }
   };
@@ -119,6 +252,8 @@ export default function WelcomeScreen({ onEnter }: Props) {
   };
 
   const displayedError = localError || authError;
+  const activeLoginEmail =
+    !useManualEmail && selectedAccount ? selectedAccount.email : email;
 
   return (
     <div className="min-h-screen w-full bg-slate-50 flex flex-col relative overflow-x-hidden">
@@ -314,71 +449,243 @@ export default function WelcomeScreen({ onEnter }: Props) {
 
                   {authMode === 'login' ? (
                     <form onSubmit={handleLoginSubmit} className="space-y-3">
-                      <div className="space-y-1">
-                        <label className="block text-xs font-bold text-slate-700">Email</label>
-                        <div className="relative">
-                          <Mail
-                            size={16}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                          />
-                          <input
-                            type="email"
-                            required
-                            autoComplete="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="nama@email.com"
-                            className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                          />
-                        </div>
-                      </div>
+                      {!useManualEmail && savedAccounts.length > 0 ? (
+                        <>
+                          {selectedAccount ? (
+                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-9 h-9 rounded-full bg-emerald-700 text-white font-bold text-sm flex items-center justify-center shrink-0">
+                                  {selectedAccount.displayName.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-800 truncate">
+                                    {selectedAccount.displayName}
+                                  </p>
+                                  <p className="text-[11px] text-emerald-800 truncate">
+                                    {selectedAccount.email}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAccount(null);
+                                  setPassword('');
+                                }}
+                                className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 px-2 py-1 rounded-md hover:bg-emerald-100 shrink-0"
+                              >
+                                Ganti
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-bold text-slate-700">
+                                Pilih Akun Terdaftar
+                              </label>
+                              <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                                {savedAccounts.map((acc) => (
+                                  <div
+                                    key={acc.email}
+                                    onClick={() => handleSelectSavedAccount(acc)}
+                                    className="w-full p-2.5 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 cursor-pointer transition-all flex items-center justify-between gap-2 group"
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div className="w-8 h-8 rounded-full bg-emerald-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                                        {acc.displayName.charAt(0).toUpperCase()}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-slate-800 truncate">
+                                          {acc.displayName}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 truncate">
+                                          {acc.email}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleRemoveSavedAccount(e, acc.email)}
+                                        className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
+                                        title="Hapus akun dari daftar cepat perangkat ini"
+                                        aria-label={`Hapus ${acc.email}`}
+                                      >
+                                        <X size={14} />
+                                      </button>
+                                      <ChevronRight
+                                        size={15}
+                                        className="text-slate-400 group-hover:text-emerald-700"
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <label className="block text-xs font-bold text-slate-700">Password</label>
+                          {selectedAccount && (
+                            <>
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <label className="block text-xs font-bold text-slate-700">
+                                    Password
+                                  </label>
+                                  <button
+                                    type="button"
+                                    disabled={isSigningIn}
+                                    onClick={() => void sendPasswordReset(activeLoginEmail)}
+                                    className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
+                                  >
+                                    Lupa Password?
+                                  </button>
+                                </div>
+                                <div className="relative">
+                                  <Lock
+                                    size={16}
+                                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                                  />
+                                  <input
+                                    ref={passwordInputRef}
+                                    type={showPassword ? 'text' : 'password'}
+                                    required
+                                    autoComplete="current-password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="Masukkan password"
+                                    className="w-full pl-9 pr-10 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 rounded-md"
+                                    aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                                    title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                                  >
+                                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <button
+                                type="submit"
+                                disabled={isSigningIn || !isOnline}
+                                className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 disabled:opacity-60 text-green-950 font-black py-2.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-sm"
+                              >
+                                <LogIn size={17} />
+                                <span>{isSigningIn ? 'Memeriksa Akun...' : 'Login'}</span>
+                              </button>
+                            </>
+                          )}
+
                           <button
                             type="button"
-                            disabled={isSigningIn}
-                            onClick={() => void sendPasswordReset(email)}
-                            className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
+                            onClick={() => {
+                              setUseManualEmail(true);
+                              setSelectedAccount(null);
+                              setEmail('');
+                              setPassword('');
+                            }}
+                            className="w-full py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-900 hover:underline text-center"
                           >
-                            Lupa Password?
+                            + Gunakan Email Lain
                           </button>
-                        </div>
-                        <div className="relative">
-                          <Lock
-                            size={16}
-                            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                          />
-                          <input
-                            type={showPassword ? 'text' : 'password'}
-                            required
-                            autoComplete="current-password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="Masukkan password"
-                            className="w-full pl-9 pr-10 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 rounded-md"
-                            aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                            title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                          >
-                            {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                          </button>
-                        </div>
-                      </div>
+                        </>
+                      ) : (
+                        <>
+                          {savedAccounts.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUseManualEmail(false);
+                                setSelectedAccount(
+                                  savedAccounts.length === 1 ? savedAccounts[0] : null
+                                );
+                              }}
+                              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
+                            >
+                              &larr; Pilih dari akun tersimpan ({savedAccounts.length})
+                            </button>
+                          )}
 
-                      <button
-                        type="submit"
-                        disabled={isSigningIn || !isOnline}
-                        className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 disabled:opacity-60 text-green-950 font-black py-2.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-sm"
-                      >
-                        <LogIn size={17} />
-                        <span>{isSigningIn ? 'Memeriksa Akun...' : 'Login'}</span>
-                      </button>
+                          <div className="space-y-1">
+                            <label className="block text-xs font-bold text-slate-700">Email</label>
+                            <div className="relative">
+                              <Mail
+                                size={16}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                              />
+                              <input
+                                type="email"
+                                required
+                                autoComplete="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="nama@email.com"
+                                className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <label className="block text-xs font-bold text-slate-700">
+                                Password
+                              </label>
+                              <button
+                                type="button"
+                                disabled={isSigningIn}
+                                onClick={() => void sendPasswordReset(email)}
+                                className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
+                              >
+                                Lupa Password?
+                              </button>
+                            </div>
+                            <div className="relative">
+                              <Lock
+                                size={16}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                              />
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                required
+                                autoComplete="current-password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="Masukkan password"
+                                className="w-full pl-9 pr-10 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 rounded-md"
+                                aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                                title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                              >
+                                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                              </button>
+                            </div>
+                          </div>
+
+                          <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={rememberAccount}
+                              onChange={(e) => setRememberAccount(e.target.checked)}
+                              className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-700 accent-emerald-700"
+                            />
+                            <span>Simpan pilihan akun ini di perangkat (tanpa password)</span>
+                          </label>
+
+                          <button
+                            type="submit"
+                            disabled={isSigningIn || !isOnline}
+                            className="w-full bg-gradient-to-r from-yellow-500 to-amber-500 hover:from-yellow-600 hover:to-amber-600 disabled:opacity-60 text-green-950 font-black py-2.5 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-sm"
+                          >
+                            <LogIn size={17} />
+                            <span>{isSigningIn ? 'Memeriksa Akun...' : 'Login'}</span>
+                          </button>
+                        </>
+                      )}
                     </form>
                   ) : (
                     <form onSubmit={handleRegisterSubmit} className="space-y-3">
