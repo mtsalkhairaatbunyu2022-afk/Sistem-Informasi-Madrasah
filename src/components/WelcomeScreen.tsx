@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Power,
   RefreshCw,
   ShieldCheck,
   User as UserIcon,
@@ -99,6 +100,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
   });
   const [useManualEmail, setUseManualEmail] = useState<boolean>(() => loadSavedAccounts().length === 0);
   const [rememberAccount, setRememberAccount] = useState(true);
+  const [closeFallbackNotice, setCloseFallbackNotice] = useState(false);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -269,6 +271,29 @@ export default function WelcomeScreen({ onEnter }: Props) {
     if (verified) {
       onEnter();
     }
+  };
+
+  const handleCloseApp = async () => {
+    setCloseFallbackNotice(false);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen exit errors
+    }
+
+    try {
+      window.close();
+    } catch {
+      // Ignore if browser blocks script close
+    }
+
+    window.setTimeout(() => {
+      if (!window.closed) {
+        setCloseFallbackNotice(true);
+      }
+    }, 350);
   };
 
   const displayedError = localError || authError;
@@ -843,31 +868,67 @@ export default function WelcomeScreen({ onEnter }: Props) {
                 </div>
               )}
 
-              <div className="pt-1">
+              <div className="pt-1 space-y-2.5">
                 {updateAvailable ? (
-                  <button
-                    type="button"
-                    disabled={isUpdating}
-                    onClick={() => void applyUpdate()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 text-xs sm:text-sm font-black border border-yellow-300 transition-all flex items-center justify-center gap-2 shadow-md"
-                  >
-                    <RefreshCw size={15} className={isUpdating ? 'animate-spin' : ''} />
-                    <span>
-                      {isUpdating
-                        ? 'Memperbarui Aplikasi...'
-                        : 'Update Baru Tersedia — Perbarui Sekarang'}
-                    </span>
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={isUpdating}
+                      onClick={() => void applyUpdate()}
+                      className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 text-xs sm:text-sm font-black border border-yellow-300 transition-all flex items-center justify-center gap-2 shadow-md"
+                    >
+                      <RefreshCw size={15} className={isUpdating ? 'animate-spin' : ''} />
+                      <span>
+                        {isUpdating
+                          ? 'Memperbarui Aplikasi...'
+                          : 'Update Baru Tersedia — Perbarui Sekarang'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCloseApp()}
+                      className="w-full py-2 px-4 rounded-xl bg-red-950/70 hover:bg-red-900/90 text-red-100 text-xs font-bold border border-red-500/40 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Power size={14} />
+                      <span>Tutup Aplikasi</span>
+                    </button>
+                  </div>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={isChecking}
-                    onClick={() => void checkForUpdates(true)}
-                    className="w-full py-2 px-4 rounded-xl bg-green-950/40 hover:bg-green-950/70 text-emerald-200 text-xs font-semibold border border-emerald-700/40 transition-all flex items-center justify-center gap-2"
-                  >
-                    <RefreshCw size={14} className={isChecking ? 'animate-spin' : ''} />
-                    <span>{isChecking ? 'Memeriksa Pembaruan...' : 'Cek Update Aplikasi'}</span>
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={isChecking}
+                      onClick={() => void checkForUpdates(true)}
+                      className="w-full py-2 px-4 rounded-xl bg-green-950/40 hover:bg-green-950/70 text-emerald-200 text-xs font-semibold border border-emerald-700/40 transition-all flex items-center justify-center gap-2"
+                    >
+                      <RefreshCw size={14} className={isChecking ? 'animate-spin' : ''} />
+                      <span>{isChecking ? 'Memeriksa Pembaruan...' : 'Cek Update Aplikasi'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCloseApp()}
+                      className="w-full py-2 px-4 rounded-xl bg-red-950/70 hover:bg-red-900/90 text-red-100 text-xs font-bold border border-red-500/40 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Power size={14} />
+                      <span>Tutup Aplikasi</span>
+                    </button>
+                  </div>
+                )}
+
+                {closeFallbackNotice && (
+                  <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-600/60 text-slate-100 text-[11px] leading-relaxed flex items-start justify-between gap-2 text-left">
+                    <span>
+                      Browser membatasi penutupan jendela otomatis di mode tab/preview ini. Silakan tekan tombol <strong>X</strong> di pojok kanan atas jendela (atau <strong>Alt + F4</strong>) untuk menutup aplikasi sepenuhnya.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCloseFallbackNotice(false)}
+                      className="p-0.5 text-slate-300 hover:text-white shrink-0"
+                      aria-label="Tutup pesan"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
