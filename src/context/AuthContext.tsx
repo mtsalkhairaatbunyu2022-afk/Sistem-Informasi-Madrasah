@@ -35,7 +35,7 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User | null>;
   registerWithEmail: (nama: string, email: string, password: string) => Promise<User | null>;
-  sendPasswordReset: (email: string) => Promise<boolean>;
+  sendPasswordReset: (email: string, hideEmail?: boolean) => Promise<boolean>;
   resendVerificationEmail: () => Promise<boolean>;
   reloadUserVerification: () => Promise<boolean>;
   logout: () => Promise<void>;
@@ -234,7 +234,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendPasswordReset = useCallback(
-    async (email: string): Promise<boolean> => {
+    async (email: string, hideEmail = false): Promise<boolean> => {
       clearAuthMessages();
       const trimmedEmail = email.trim();
       if (!trimmedEmail) {
@@ -246,7 +246,9 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       try {
         await sendPasswordResetEmail(auth, trimmedEmail);
         setAuthSuccess(
-          `Tautan reset password telah dikirim ke ${trimmedEmail}. Periksa kotak masuk atau folder spam email Anda.`
+          hideEmail
+            ? 'Tautan reset password telah dikirim ke alamat email akun tersebut. Periksa kotak masuk atau folder spam email Anda.'
+            : `Tautan reset password telah dikirim ke ${trimmedEmail}. Periksa kotak masuk atau folder spam email Anda.`
         );
         return true;
       } catch (error: unknown) {

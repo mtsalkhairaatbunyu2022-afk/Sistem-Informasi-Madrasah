@@ -216,11 +216,11 @@ export default function MainScreen({ onBackToHome }: Props) {
                 {user && (
                   <span
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[200px] sm:max-w-xs"
-                    title={`Akun aktif: ${user.displayName || ''} (${user.email || ''})`}
+                    title={`Akun aktif: ${user.displayName || 'Pengguna Madrasah'}`}
                   >
                     <Cloud size={11} className="text-emerald-300 shrink-0" />
                     <span className="truncate">
-                      {user.displayName ? `${user.displayName} (${user.email})` : user.email}
+                      {user.displayName || 'Pengguna Madrasah'}
                     </span>
                   </span>
                 )}

@@ -343,7 +343,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
                 {authReady && user && user.emailVerified && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full bg-emerald-950/80 text-emerald-200 border border-emerald-500/40">
                     <Cloud size={12} className="text-emerald-300" />
-                    <span>{user.email}</span>
+                    <span>{user.displayName || 'Pengguna Madrasah'}</span>
                   </span>
                 )}
               </div>
@@ -379,7 +379,6 @@ export default function WelcomeScreen({ onEnter }: Props) {
                       <p className="text-sm font-bold text-slate-800 truncate">
                         {user.displayName || 'Pengguna Madrasah'}
                       </p>
-                      <p className="text-xs text-slate-500 truncate">{user.email}</p>
                     </div>
                   </div>
                   <button
@@ -478,11 +477,11 @@ export default function WelcomeScreen({ onEnter }: Props) {
                                   {selectedAccount.displayName.charAt(0).toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-800 truncate">
+                                  <p className="text-sm font-bold text-slate-800 truncate">
                                     {selectedAccount.displayName}
                                   </p>
-                                  <p className="text-[11px] text-emerald-800 truncate">
-                                    {selectedAccount.email}
+                                  <p className="text-[11px] text-emerald-700 truncate">
+                                    Masukkan password untuk masuk
                                   </p>
                                 </div>
                               </div>
@@ -514,11 +513,8 @@ export default function WelcomeScreen({ onEnter }: Props) {
                                         {acc.displayName.charAt(0).toUpperCase()}
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-xs font-bold text-slate-800 truncate">
+                                        <p className="text-sm font-bold text-slate-800 truncate">
                                           {acc.displayName}
-                                        </p>
-                                        <p className="text-[11px] text-slate-500 truncate">
-                                          {acc.email}
                                         </p>
                                       </div>
                                     </div>
@@ -528,7 +524,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
                                         onClick={(e) => handleRemoveSavedAccount(e, acc.email)}
                                         className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
                                         title="Hapus akun dari daftar cepat perangkat ini"
-                                        aria-label={`Hapus ${acc.email}`}
+                                        aria-label={`Hapus ${acc.displayName}`}
                                       >
                                         <X size={14} />
                                       </button>
@@ -559,7 +555,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
                                   <button
                                     type="button"
                                     disabled={isSigningIn}
-                                    onClick={() => void sendPasswordReset(activeLoginEmail)}
+                                    onClick={() => void sendPasswordReset(activeLoginEmail, true)}
                                     className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
                                   >
                                     Lupa Password?
