@@ -147,9 +147,10 @@ export default function StudentDataManager({
           <div>
             <h2 className="text-lg font-bold text-slate-800">Data Siswa & Unggah Excel</h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Format kolom Excel yang didukung: <span className="font-semibold text-slate-700">NOMOR</span>,{' '}
+              Bisa dalam 1 sheet untuk semua kelas (<span className="font-semibold text-slate-700">Kelas VII, VIII, IX</span>). Kolom:{' '}
               <span className="font-semibold text-slate-700">NAMA</span>,{' '}
-              <span className="font-semibold text-slate-700">KELAS</span> (VII/7, VIII/8, IX/9).
+              <span className="font-semibold text-slate-700">KELAS</span>{' '}
+              (kolom <span className="font-semibold text-slate-700">NOMOR</span> opsional).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

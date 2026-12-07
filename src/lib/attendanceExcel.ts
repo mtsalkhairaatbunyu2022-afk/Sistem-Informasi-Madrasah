@@ -43,23 +43,25 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
     throw new Error('File Excel kosong.');
   }
 
-  // Locate header row within first 5 rows
+  // Locate header row within first 15 rows
   let headerRowIdx = -1;
-  let nomorCol = 0;
-  let namaCol = 1;
-  let kelasCol = 2;
+  let nomorCol = -1;
+  let namaCol = 0;
+  let kelasCol = 1;
 
-  for (let i = 0; i < Math.min(rows.length, 5); i++) {
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
     const row = rows[i].map(cell => String(cell ?? '').trim().toUpperCase());
     const foundNama = row.findIndex(col => col === 'NAMA' || col === 'NAMA SISWA' || col.includes('NAMA'));
     const foundKelas = row.findIndex(col => col === 'KELAS' || col.includes('KELAS'));
-    const foundNomor = row.findIndex(col => col === 'NOMOR' || col === 'NO' || col === 'NO.');
+    const foundNomor = row.findIndex(
+      col => col === 'NOMOR' || col === 'NO' || col === 'NO.' || col === 'NO URUT' || col === 'NOMOR URUT'
+    );
 
     if (foundNama !== -1 && (foundKelas !== -1 || foundNomor !== -1)) {
       headerRowIdx = i;
       namaCol = foundNama;
-      kelasCol = foundKelas !== -1 ? foundKelas : 2;
-      nomorCol = foundNomor !== -1 ? foundNomor : 0;
+      kelasCol = foundKelas !== -1 ? foundKelas : (foundNomor !== -1 ? 2 : 1);
+      nomorCol = foundNomor;
       break;
     }
   }
@@ -72,16 +74,16 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
     const row = rows[i];
     if (!row || row.length === 0) continue;
 
-    const rawNama = String(row[namaCol] ?? '').trim();
+    const rawNama = String(row[namaCol] ?? '').trim().slice(0, 150);
     if (!rawNama) continue;
 
     // Skip accidental repeated header row
     if (rawNama.toUpperCase() === 'NAMA' || rawNama.toUpperCase() === 'NAMA SISWA') continue;
 
-    const rawNomor = Number(String(row[nomorCol] ?? '').trim());
-    const nomor = !isNaN(rawNomor) && rawNomor > 0 ? rawNomor : autoNomor;
+    const rawNomor = nomorCol !== -1 ? Number(String(row[nomorCol] ?? '').trim()) : NaN;
+    const nomor = !isNaN(rawNomor) && rawNomor > 0 ? Math.min(Math.floor(rawNomor), 100000) : autoNomor;
     const rawKelas = row[kelasCol];
-    const kelas = normalizeKelas(rawKelas);
+    const kelas = normalizeKelas(rawKelas).slice(0, 20);
 
     students.push({
       id: crypto.randomUUID(),
@@ -93,7 +95,7 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
   }
 
   if (students.length === 0) {
-    throw new Error('Tidak ada data siswa valid yang ditemukan. Pastikan terdapat kolom NOMOR, NAMA, dan KELAS.');
+    throw new Error('Tidak ada data siswa valid yang ditemukan. Pastikan terdapat kolom NAMA dan KELAS (kolom NOMOR opsional).');
   }
 
   return students;
