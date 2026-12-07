@@ -24,7 +24,7 @@ try {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
     },
     firebaseConfig.firestoreDatabaseId
   );
@@ -34,7 +34,7 @@ try {
       firebaseApp,
       {
         localCache: memoryLocalCache(),
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -109,6 +109,29 @@ function delay(ms: number) {
   });
 }
 
+async function isFirestoreConfigReachable(): Promise<boolean> {
+  if (
+    !firebaseConfig.projectId ||
+    !firebaseConfig.firestoreDatabaseId ||
+    !firebaseConfig.apiKey
+  ) {
+    return false;
+  }
+
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const response = await fetch(endpoint, { method: 'GET' });
+    // 200 (found) or 403 (PERMISSION_DENIED from firestore.rules) confirms valid project/database config
+    return response.status === 200 || response.status === 403;
+  } catch {
+    return false;
+  }
+}
+
 async function testConnection() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
@@ -140,7 +163,10 @@ async function testConnection() {
       }
 
       if (typeof navigator === 'undefined' || navigator.onLine) {
-        console.error('Please check your Firebase configuration.');
+        const reachable = await isFirestoreConfigReachable();
+        if (!reachable) {
+          console.error('Please check your Firebase configuration.');
+        }
       }
     }
   }

@@ -317,6 +317,10 @@ export default function WelcomeScreen({ onEnter }: Props) {
           className="flex-1 w-full bg-gradient-to-b from-green-950/85 via-green-900/80 to-emerald-950/85 backdrop-blur-md rounded-2xl shadow-2xl shadow-green-950/30 border border-green-800/60 p-5 sm:p-8 flex flex-col items-center justify-center text-center"
         >
           <div className="w-full max-w-md space-y-4">
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-md">
+              Sistem Informasi Madrasah
+            </h1>
+
             <div className="flex justify-center">
               <MadrasahLogoPair size="lg" />
             </div>
@@ -325,9 +329,6 @@ export default function WelcomeScreen({ onEnter }: Props) {
               <div className="inline-flex items-center px-3 py-0.5 text-[10px] sm:text-xs font-black rounded-full bg-green-950/50 text-white border border-green-600/50">
                 <span>MTs Al-Khairaat Bunyu</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-md">
-                Sistem Informasi Madrasah
-              </h1>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {isOnline ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold rounded-full bg-green-950/70 text-green-300 border border-green-600/40">
