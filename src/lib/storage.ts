@@ -121,3 +121,25 @@ export async function saveDayAttendance(
   return map;
 }
 
+export async function updateStudentAttendanceByDates(
+  studentId: string,
+  changes: Record<string, AttendanceStatus | null>
+): Promise<AttendanceMap> {
+  const map = await getAttendanceMap();
+  for (const [date, status] of Object.entries(changes)) {
+    const dayRecord = { ...(map[date] || {}) };
+    if (status === null) {
+      delete dayRecord[studentId];
+    } else {
+      dayRecord[studentId] = status;
+    }
+
+    if (Object.keys(dayRecord).length === 0) {
+      delete map[date];
+    } else {
+      map[date] = dayRecord;
+    }
+  }
+  await saveAttendanceMap(map);
+  return map;
+}

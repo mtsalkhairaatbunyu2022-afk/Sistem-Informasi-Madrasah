@@ -10,6 +10,7 @@ import {
   Save,
   CheckCircle2,
   X,
+  Pencil,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
@@ -22,6 +23,7 @@ import {
   saveDayAttendance,
   saveStudents,
   updateStudent,
+  updateStudentAttendanceByDates,
 } from '../lib/storage';
 import {
   addCloudStudent,
@@ -31,6 +33,7 @@ import {
   subscribeCloudAttendance,
   subscribeCloudStudents,
   updateCloudStudent,
+  updateCloudStudentAttendanceByDates,
 } from '../lib/cloudStorage';
 import {
   computeStudentAttendanceCounts,
@@ -43,6 +46,7 @@ import MiniCalendar, {
   getTodayDateStr,
 } from './MiniCalendar';
 import StudentDataManager from './StudentDataManager';
+import StudentAttendanceEditModal from './StudentAttendanceEditModal';
 
 const STATUS_CONFIG: Array<{
   code: AttendanceStatus;
@@ -98,6 +102,7 @@ export default function AttendanceManager() {
   const [recapScope, setRecapScope] = useState<'all' | 'month'>('all');
   const [recapMonth, setRecapMonth] = useState<number>(() => new Date().getMonth());
   const [recapYear, setRecapYear] = useState<number>(() => new Date().getFullYear());
+  const [editingRecapStudent, setEditingRecapStudent] = useState<Student | null>(null);
 
   const loadLocalData = useCallback(async () => {
     const [loadedStudents, loadedAttendance] = await Promise.all([
@@ -199,6 +204,36 @@ export default function AttendanceManager() {
 
   const recapMonthPrefix = `${recapYear}-${String(recapMonth + 1).padStart(2, '0')}`;
   const activeMonthFilter = recapScope === 'month' ? recapMonthPrefix : undefined;
+  const activeScopeLabel =
+    recapScope === 'month'
+      ? `${BULAN_INDONESIA[recapMonth]} ${recapYear}`
+      : 'Semua Tanggal';
+
+  const handleSaveRecapCorrection = async (
+    studentId: string,
+    changes: Record<string, AttendanceStatus | null>
+  ) => {
+    const changedCount = Object.keys(changes).length;
+    if (changedCount === 0) return;
+
+    if (user && user.emailVerified) {
+      await updateCloudStudentAttendanceByDates(user.uid, studentId, changes);
+    } else {
+      const updated = await updateStudentAttendanceByDates(studentId, changes);
+      setAttendanceMap(updated);
+    }
+
+    const targetName =
+      editingRecapStudent?.id === studentId
+        ? editingRecapStudent.nama
+        : students.find((s) => s.id === studentId)?.nama || 'Siswa';
+
+    setEditingRecapStudent(null);
+    setIsToastPaused(false);
+    setSaveNotification(
+      `Perbaikan absensi ${targetName} (${changedCount} tanggal) berhasil disimpan.`
+    );
+  };
 
   const handleDownloadRecap = async () => {
     const targetStudents =
@@ -746,13 +781,14 @@ export default function AttendanceManager() {
                       <th className="py-3 px-4 font-bold text-center text-emerald-700 border-r border-slate-200 w-20">H</th>
                       <th className="py-3 px-4 font-bold text-center text-blue-700 border-r border-slate-200 w-20">I</th>
                       <th className="py-3 px-4 font-bold text-center text-amber-700 border-r border-slate-200 w-20">S</th>
-                      <th className="py-3 px-4 font-bold text-center text-red-700 w-20">A</th>
+                      <th className="py-3 px-4 font-bold text-center text-red-700 border-r border-slate-200 w-20">A</th>
+                      <th className="py-3 px-4 font-semibold text-center w-28">AKSI</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-8 text-center text-slate-500">
+                        <td colSpan={8} className="p-8 text-center text-slate-500">
                           Tidak ada siswa yang sesuai dengan filter atau pencarian.
                         </td>
                       </tr>
@@ -784,8 +820,19 @@ export default function AttendanceManager() {
                             <td className="py-2.5 px-4 text-center font-bold text-amber-700 tabular-nums border-r border-slate-100">
                               {totals.S}
                             </td>
-                            <td className="py-2.5 px-4 text-center font-bold text-red-700 tabular-nums">
+                            <td className="py-2.5 px-4 text-center font-bold text-red-700 tabular-nums border-r border-slate-100">
                               {totals.A}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setEditingRecapStudent(student)}
+                                className="px-2.5 py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                                title={`Perbaiki absensi ${student.nama}`}
+                              >
+                                <Pencil size={13} />
+                                <span>Perbaiki</span>
+                              </button>
                             </td>
                           </tr>
                         );
@@ -835,6 +882,17 @@ export default function AttendanceManager() {
               await loadLocalData();
             }
           }}
+        />
+      )}
+
+      {editingRecapStudent && (
+        <StudentAttendanceEditModal
+          student={editingRecapStudent}
+          attendanceMap={attendanceMap}
+          activeMonthFilter={activeMonthFilter}
+          scopeLabel={activeScopeLabel}
+          onClose={() => setEditingRecapStudent(null)}
+          onSave={handleSaveRecapCorrection}
         />
       )}
     </div>

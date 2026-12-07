@@ -401,6 +401,59 @@ export async function saveCloudDayAttendance(
   }
 }
 
+export async function updateCloudStudentAttendanceByDates(
+  uid: string,
+  studentId: string,
+  changes: Record<string, AttendanceStatus | null>
+): Promise<void> {
+  const entries = Object.entries(changes);
+  if (entries.length === 0) return;
+
+  for (const [rawDate, nextStatus] of entries) {
+    const safeDate = sanitizeDateStr(rawDate);
+    const path = `users/${uid}/attendance/${safeDate}`;
+    const docRef = doc(db, 'users', uid, 'attendance', safeDate);
+
+    try {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data();
+        const nextRecords = sanitizeDayRecords(
+          (existingData.records || {}) as Record<string, AttendanceStatus>
+        );
+
+        if (nextStatus === null) {
+          delete nextRecords[studentId];
+        } else {
+          nextRecords[studentId] = nextStatus;
+        }
+
+        if (Object.keys(nextRecords).length === 0) {
+          await deleteDoc(docRef);
+        } else {
+          await updateDoc(docRef, {
+            records: nextRecords,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else if (nextStatus !== null) {
+        const cleaned = sanitizeDayRecords({ [studentId]: nextStatus });
+        if (Object.keys(cleaned).length > 0) {
+          await setDoc(docRef, {
+            date: safeDate,
+            ownerId: uid,
+            records: cleaned,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+}
+
 // --- Local IndexedDB Detection & One-Click Cloud Migration ---
 
 export interface LocalDataSummary {
