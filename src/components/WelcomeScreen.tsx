@@ -22,6 +22,7 @@ import {
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
+import MadrasahLogoPair from './MadrasahLogoPair';
 
 interface Props {
   onEnter: () => void;
@@ -317,32 +318,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
         >
           <div className="w-full max-w-md space-y-4">
             <div className="flex justify-center">
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{
-                  opacity: 1,
-                  y: [0, -6, 0],
-                  boxShadow: [
-                    '0 0 22px rgba(52, 211, 153, 0.35)',
-                    '0 12px 32px rgba(250, 204, 21, 0.45)',
-                    '0 0 22px rgba(52, 211, 153, 0.35)',
-                  ],
-                }}
-                transition={{
-                  opacity: { duration: 0.4 },
-                  y: { duration: 3.6, repeat: Infinity, ease: 'easeInOut' },
-                  boxShadow: { duration: 3.6, repeat: Infinity, ease: 'easeInOut' },
-                }}
-                whileHover={{ scale: 1.04 }}
-                whileTap={{ scale: 0.98 }}
-                className="bg-white border-2 border-emerald-400/70 rounded-2xl w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center overflow-hidden p-1 cursor-pointer"
-              >
-                <img
-                  src="/LOGO%20ALKHAIRAAT%20KEREN.png"
-                  alt="Logo"
-                  className="w-full h-full object-contain"
-                />
-              </motion.div>
+              <MadrasahLogoPair size="lg" />
             </div>
 
             <div className="space-y-1.5">

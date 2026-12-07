@@ -21,6 +21,7 @@ import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
+import MadrasahLogoPair from './MadrasahLogoPair';
 import { Asset } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
@@ -182,17 +183,7 @@ export default function MainScreen({ onBackToHome }: Props) {
         <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             {logoExists ? (
-              <motion.div
-                whileHover={{ scale: 1.06 }}
-                className="h-12 w-12 rounded-xl bg-white shadow-md border border-emerald-400/60 overflow-hidden cursor-pointer shrink-0 p-0.5 flex items-center justify-center"
-              >
-                <img
-                  src="/LOGO%20ALKHAIRAAT%20KEREN.png"
-                  alt="Logo"
-                  className="h-full w-full object-contain"
-                  onError={() => setLogoExists(false)}
-                />
-              </motion.div>
+              <MadrasahLogoPair size="sm" onAlkhairaatError={() => setLogoExists(false)} />
             ) : (
               <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
             )}

@@ -51,3 +51,59 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@keyframes logo-3d-tilt {
+  0%, 100% {
+    transform: perspective(700px) rotateX(6deg) rotateY(-8deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: perspective(700px) rotateX(-5deg) rotateY(8deg) translate3d(0, -5px, 8px);
+  }
+}
+
+@keyframes logo-3d-tilt-reverse {
+  0%, 100% {
+    transform: perspective(700px) rotateX(6deg) rotateY(8deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: perspective(700px) rotateX(-5deg) rotateY(-8deg) translate3d(0, -5px, 8px);
+  }
+}
+
+@keyframes logo-sheen-sweep {
+  0%, 72% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  82% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(180%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.logo-3d-stage {
+  perspective: 750px;
+}
+
+.logo-3d-card {
+  transform-style: preserve-3d;
+  animation: logo-3d-tilt 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.logo-3d-card-alt {
+  transform-style: preserve-3d;
+  animation: logo-3d-tilt-reverse 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.logo-3d-emblem {
+  transform: translateZ(14px);
+}
+
+.logo-3d-sheen {
+  animation: logo-sheen-sweep 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
