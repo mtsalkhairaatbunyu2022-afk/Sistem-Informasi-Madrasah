@@ -30,6 +30,7 @@ interface SavedAccount {
   email: string;
   displayName: string;
   lastUsedAt: number;
+  authMethod?: 'password' | 'google';
 }
 
 const SAVED_ACCOUNTS_KEY = 'sim_saved_accounts_v1';
@@ -113,34 +114,51 @@ export default function WelcomeScreen({ onEnter }: Props) {
     };
   }, []);
 
-  const addOrUpdateSavedAccount = (accountEmail: string, displayName: string) => {
+  const addOrUpdateSavedAccount = (
+    accountEmail: string,
+    displayName: string,
+    authMethod?: 'password' | 'google'
+  ) => {
     const normalizedEmail = accountEmail.trim();
     if (!normalizedEmail) return;
     const cleanName = displayName.trim() || normalizedEmail.split('@')[0];
-    const entry: SavedAccount = {
-      email: normalizedEmail,
-      displayName: cleanName,
-      lastUsedAt: Date.now(),
-    };
 
     setSavedAccounts((prev) => {
+      const existing = prev.find(
+        (acc) => acc.email.toLowerCase() === normalizedEmail.toLowerCase()
+      );
+      const entry: SavedAccount = {
+        email: normalizedEmail,
+        displayName: cleanName,
+        lastUsedAt: Date.now(),
+        authMethod: authMethod || existing?.authMethod,
+      };
       const filtered = prev.filter(
         (acc) => acc.email.toLowerCase() !== normalizedEmail.toLowerCase()
       );
       const next: SavedAccount[] = [entry, ...filtered].slice(0, 8);
       persistSavedAccounts(next);
+      setSelectedAccount(entry);
       return next;
     });
-    setSelectedAccount(entry);
     setUseManualEmail(false);
   };
 
   // Automatically remember verified user on this device when logged in
   useEffect(() => {
     if (user && user.emailVerified && user.email && rememberAccount) {
+      const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+      const isPassword = user.providerData?.some((p) => p.providerId === 'password');
+      const detectedMethod: 'password' | 'google' | undefined = isPassword
+        ? 'password'
+        : isGoogle
+        ? 'google'
+        : undefined;
+
       addOrUpdateSavedAccount(
         user.email,
-        user.displayName || user.email.split('@')[0]
+        user.displayName || user.email.split('@')[0],
+        detectedMethod
       );
     }
   }, [user, rememberAccount]);
@@ -199,7 +217,8 @@ export default function WelcomeScreen({ onEnter }: Props) {
       if (rememberAccount && signedUser.email) {
         addOrUpdateSavedAccount(
           signedUser.email,
-          signedUser.displayName || signedUser.email.split('@')[0]
+          signedUser.displayName || signedUser.email.split('@')[0],
+          'password'
         );
       }
       setPassword('');
@@ -223,7 +242,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
 
     const createdUser = await registerWithEmail(nama, email, password);
     if (createdUser) {
-      addOrUpdateSavedAccount(email, nama);
+      addOrUpdateSavedAccount(email, nama, 'password');
       setPassword('');
       setConfirmPassword('');
     }
@@ -236,7 +255,8 @@ export default function WelcomeScreen({ onEnter }: Props) {
       if (signedUser.email) {
         addOrUpdateSavedAccount(
           signedUser.email,
-          signedUser.displayName || signedUser.email.split('@')[0]
+          signedUser.displayName || signedUser.email.split('@')[0],
+          'google'
         );
       }
       onEnter();
@@ -525,6 +545,12 @@ export default function WelcomeScreen({ onEnter }: Props) {
 
                           {selectedAccount && (
                             <>
+                              {selectedAccount.authMethod === 'google' && (
+                                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                                  Akun ini terakhir masuk lewat <strong>Google</strong> (bukan password Gmail). Anda bisa langsung klik <strong>Masuk dengan Akun Google</strong> di bawah, atau tekan <strong>Lupa Password?</strong> untuk membuat password khusus aplikasi.
+                                </div>
+                              )}
+
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between">
                                   <label className="block text-xs font-bold text-slate-700">

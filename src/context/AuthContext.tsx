@@ -59,7 +59,7 @@ function getFirebaseAuthErrorMessage(error: unknown, fallback: string): string {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Email atau password salah. Periksa kembali dan coba lagi.';
+      return 'Email atau password salah. Jika akun ini sebelumnya masuk lewat Google dan belum pernah dibuatkan password di aplikasi, silakan klik "Masuk dengan Akun Google" atau tekan "Lupa Password?" untuk membuat password.';
     case 'auth/email-already-in-use':
       return 'Email ini sudah terdaftar. Silakan masuk melalui tab Masuk.';
     case 'auth/weak-password':
