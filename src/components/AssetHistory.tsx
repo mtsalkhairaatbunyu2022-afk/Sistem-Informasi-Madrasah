@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Asset } from '../types';
 import { Edit, Trash2, Download, FileText, FileSpreadsheet, Image as ImageIcon, Calendar, Search, RotateCcw } from 'lucide-react';
-import { exportToExcel, exportToPDF, exportToDocx } from '../lib/export';
+import { exportToExcel, exportToPDF, exportToDocx, OfficialReportOptions } from '../lib/export';
+import DocxReportModal from './DocxReportModal';
 
 interface Props {
   assets: Asset[];
@@ -12,6 +13,7 @@ interface Props {
 export default function AssetHistory({ assets, onEdit, onDelete }: Props) {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [showDocxModal, setShowDocxModal] = useState(false);
   const [filterDate, setFilterDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -61,11 +63,11 @@ export default function AssetHistory({ assets, onEdit, onDelete }: Props) {
           <button onClick={() => exportToExcel(filteredAssets)} className="p-2 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition-colors flex items-center gap-2 text-sm font-medium" title="Unduh Excel">
             <FileSpreadsheet size={16} /> <span className="hidden sm:inline">Excel</span>
           </button>
-          <button onClick={() => exportToPDF(filteredAssets)} className="p-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors flex items-center gap-2 text-sm font-medium" title="Unduh PDF">
+          <button onClick={() => exportToPDF(filteredAssets)} className="p-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors flex items-center gap-2 text-sm font-medium" title="Unduh Data PDF">
             <Download size={16} /> <span className="hidden sm:inline">PDF</span>
           </button>
-          <button onClick={() => exportToDocx(filteredAssets)} className="p-2 bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors flex items-center gap-2 text-sm font-medium" title="Unduh Docx">
-            <FileText size={16} /> <span className="hidden sm:inline">Docx</span>
+          <button onClick={() => setShowDocxModal(true)} className="p-2 bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors flex items-center gap-2 text-sm font-medium" title="Unduh Laporan Resmi Docx">
+            <FileText size={16} /> <span className="hidden sm:inline">Laporan Docx</span>
           </button>
         </div>
       </div>
@@ -248,6 +250,17 @@ export default function AssetHistory({ assets, onEdit, onDelete }: Props) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Official DOCX Report Settings Modal */}
+      {showDocxModal && (
+        <DocxReportModal
+          assetCount={filteredAssets.length}
+          onClose={() => setShowDocxModal(false)}
+          onDownload={async (options: OfficialReportOptions) => {
+            await exportToDocx(filteredAssets, options);
+          }}
+        />
       )}
     </div>
   );
