@@ -335,19 +335,8 @@ export default function AttendanceManager() {
     { H: 0, I: 0, S: 0, A: 0 }
   );
 
-  const availableAcademicStartYears = Array.from(
-    new Set([
-      getCurrentAcademicContext().academicStartYear,
-      getCurrentAcademicContext().academicStartYear - 1,
-      ...Object.keys(attendanceMap)
-        .map((dateStr) => {
-          const [y, m] = dateStr.split('-').map(Number);
-          if (!y || !m) return null;
-          return m >= 7 ? y : y - 1;
-        })
-        .filter((y): y is number => y !== null),
-    ])
-  ).sort((a, b) => b - a);
+  const currentAcademic = getCurrentAcademicContext().academicStartYear;
+  const availableAcademicStartYears = [currentAcademic, currentAcademic + 1];
 
   const handleDownloadSemesterRecap = async () => {
     const targetStudents =
