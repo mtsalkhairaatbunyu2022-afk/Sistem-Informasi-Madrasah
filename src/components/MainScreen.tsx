@@ -180,36 +180,36 @@ export default function MainScreen({ onBackToHome }: Props) {
       </div>
 
       <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-10">
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             {logoExists ? (
               <MadrasahLogoPair size="sm" onAlkhairaatError={() => setLogoExists(false)} />
             ) : (
               <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
             )}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0">
-              <h1 className="text-base sm:text-xl font-black tracking-wide leading-tight text-white text-3d-animated truncate">
+            <div className="flex flex-col min-w-0">
+              <h1 className="text-sm sm:text-base font-black tracking-wide leading-tight text-white text-3d-animated truncate">
                 Sistem Informasi Madrasah
               </h1>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                 {isOnline ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50 w-fit">
-                    <Wifi size={10} className="sm:size-3 text-green-300" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50">
+                    <Wifi size={10} className="text-green-300" />
                     <span>Online</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 w-fit animate-pulse">
-                    <WifiOff size={10} className="sm:size-3" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 animate-pulse">
+                    <WifiOff size={10} />
                     <span>Offline</span>
                   </span>
                 )}
 
                 {user && (
                   <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[200px] sm:max-w-xs"
+                    className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[170px] sm:max-w-xs"
                     title={`Akun aktif: ${user.displayName || 'Pengguna Madrasah'}`}
                   >
-                    <Cloud size={11} className="text-emerald-300 shrink-0" />
+                    <Cloud size={10} className="text-emerald-300 shrink-0" />
                     <span className="truncate">
                       {user.displayName || 'Pengguna Madrasah'}
                     </span>
@@ -219,14 +219,14 @@ export default function MainScreen({ onBackToHome }: Props) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 flex-wrap shrink-0">
             <button
               type="button"
               onClick={() => void logout()}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/90 hover:bg-red-700 text-white rounded-lg text-sm font-bold border border-red-400/40 transition-all shadow-sm"
-              title={`Keluar dari akun (${user?.email || ''})`}
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-red-600/90 hover:bg-red-700 text-white rounded-lg text-xs font-bold border border-red-400/40 transition-all shadow-sm"
+              title="Keluar akun"
             >
-              <LogOut size={15} />
+              <LogOut size={13} />
               <span>Keluar</span>
             </button>
 
@@ -234,28 +234,23 @@ export default function MainScreen({ onBackToHome }: Props) {
               type="button"
               disabled={isChecking || isUpdating}
               onClick={() => (updateAvailable ? void applyUpdate() : void checkForUpdates(true))}
-              className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold border transition-all shadow-sm ${
+              className={`relative flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all shadow-sm ${
                 updateAvailable
                   ? 'bg-amber-400 hover:bg-amber-300 text-green-950 border-yellow-300'
                   : 'bg-green-900/60 hover:bg-green-900/80 text-white border-green-700/30'
               }`}
-              title={
-                updateAvailable
-                  ? 'Pembaruan tersedia! Klik untuk memperbarui aplikasi'
-                  : 'Periksa pembaruan menu atau fitur terbaru'
-              }
             >
               <RefreshCw
-                size={15}
+                size={13}
                 className={isChecking || isUpdating ? 'animate-spin' : ''}
               />
-              <span className="hidden sm:inline">
+              <span>
                 {isUpdating
-                  ? 'Memperbarui...'
+                  ? 'Update...'
                   : updateAvailable
-                  ? 'Update Tersedia'
+                  ? 'Update'
                   : isChecking
-                  ? 'Mengecek...'
+                  ? 'Cek...'
                   : 'Cek Update'}
               </span>
               {updateAvailable && (
@@ -265,18 +260,19 @@ export default function MainScreen({ onBackToHome }: Props) {
 
             <button
               onClick={toggleFullscreen}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-sm font-bold border border-green-700/30 transition-all shadow-sm"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-xs font-bold border border-green-700/30 transition-all shadow-sm"
               title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
             >
-              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              <span className="hidden sm:inline">{isFullscreen ? 'Normal' : 'Layar Penuh'}</span>
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span className="hidden xs:inline">{isFullscreen ? 'Normal' : 'Fullscreen'}</span>
             </button>
+
             <button
               onClick={onBackToHome}
-              className="flex items-center gap-2 px-3 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-sm font-bold border border-green-700/30 transition-all shadow-sm"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-green-900/60 hover:bg-green-900/80 rounded-lg text-xs font-bold border border-green-700/30 transition-all shadow-sm"
             >
-              <Home size={16} />
-              <span className="hidden sm:inline">Beranda</span>
+              <Home size={14} />
+              <span>Beranda</span>
             </button>
           </div>
         </div>
