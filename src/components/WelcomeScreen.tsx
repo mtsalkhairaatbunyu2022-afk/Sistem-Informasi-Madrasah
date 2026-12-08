@@ -317,7 +317,7 @@ export default function WelcomeScreen({ onEnter }: Props) {
           className="flex-1 w-full bg-gradient-to-b from-green-950/85 via-green-900/80 to-emerald-950/85 backdrop-blur-md rounded-2xl shadow-2xl shadow-green-950/30 border border-green-800/60 p-5 sm:p-8 flex flex-col items-center justify-center text-center"
         >
           <div className="w-full max-w-md space-y-4">
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-md">
+            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight drop-shadow-md text-3d-animated">
               Sistem Informasi Madrasah
             </h1>
 
