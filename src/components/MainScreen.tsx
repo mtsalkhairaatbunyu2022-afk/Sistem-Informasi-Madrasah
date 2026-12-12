@@ -182,54 +182,58 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       </div>
 
       <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-10">
-        <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1 logo-3d-stage">
+        <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 grid grid-cols-[auto_1fr_auto] items-center gap-3 sm:gap-5">
+          <div className="logo-3d-stage flex items-center justify-start">
             <KemenagLogo size="sm" />
-            <div className="flex flex-col min-w-0">
-              <h1 className="text-sm sm:text-base font-black tracking-wide leading-tight text-white text-3d-animated truncate">
-                Sistem Informasi Madrasah
-              </h1>
-              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                {isOnline ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50">
-                    <Wifi size={10} className="text-green-300" />
-                    <span>Online</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 animate-pulse">
-                    <WifiOff size={10} />
-                    <span>Offline</span>
-                  </span>
-                )}
+          </div>
 
-                {user && user.emailVerified ? (
-                  <span
-                    className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[170px] sm:max-w-xs"
-                    title={`Akun aktif: ${user.displayName || 'Pengguna Madrasah'}`}
-                  >
-                    <Cloud size={10} className="text-emerald-300 shrink-0" />
-                    <span className="truncate">
-                      {user.displayName || 'Pengguna Madrasah'}
-                    </span>
+          <div className="min-w-0 flex flex-col items-center justify-center text-center px-1">
+            <h1 className="text-sm sm:text-lg lg:text-xl font-black tracking-wide leading-tight text-white text-3d-animated max-w-full truncate">
+              Sistem Informasi Madrasah
+            </h1>
+            <div className="flex items-center justify-center gap-1.5 flex-wrap mt-1">
+              {isOnline ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-green-900/40 text-green-100 border border-green-700/50">
+                  <Wifi size={10} className="text-green-300" />
+                  <span>Online</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-500/35 text-amber-100 border border-amber-400/50 animate-pulse">
+                  <WifiOff size={10} />
+                  <span>Offline</span>
+                </span>
+              )}
+
+              {user && user.emailVerified ? (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[160px] sm:max-w-xs"
+                  title={`Akun aktif: ${user.displayName || 'Pengguna Madrasah'}`}
+                >
+                  <Cloud size={10} className="text-emerald-300 shrink-0" />
+                  <span className="truncate">
+                    {user.displayName || 'Pengguna Madrasah'}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-amber-950/60 text-amber-200 border border-amber-400/40">
-                    <span>Data Perangkat</span>
-                  </span>
-                )}
-              </div>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-950/60 text-amber-200 border border-amber-400/40">
+                  <span>Data Perangkat</span>
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="order-2 md:order-3 logo-3d-stage shrink-0">
+          <div className="logo-3d-stage flex items-center justify-end">
             {logoExists ? (
               <AlkhairaatLogo size="sm" onError={() => setLogoExists(false)} />
             ) : (
-              <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
+              <div className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center">
+                <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
+              </div>
             )}
           </div>
+        </div>
 
-          <div className="order-3 md:order-2 w-full md:w-auto flex items-center justify-end gap-1.5 flex-wrap shrink-0">
+        <div className="w-full px-3 sm:px-6 lg:px-8 py-1.5 border-t border-emerald-500/25 bg-emerald-950/25 flex items-center justify-center sm:justify-end gap-1.5 flex-wrap">
             <PWAInstallButton variant="header" />
 
             {user && user.emailVerified ? (
@@ -298,7 +302,6 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
               <Home size={14} />
               <span>Beranda</span>
             </button>
-          </div>
         </div>
       </header>
 
