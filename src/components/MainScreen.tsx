@@ -16,11 +16,13 @@ import {
   CheckCircle2,
   X,
   RefreshCw,
+  BookOpenCheck,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
+import AssessmentManager from './AssessmentManager';
 import { AlkhairaatLogo, KemenagLogo } from './MadrasahLogoPair';
 import PWAInstallButton from './PWAInstallButton';
 import { Asset } from '../types';
@@ -54,7 +56,7 @@ interface Props {
 export default function MainScreen({ isOfflineMode = false, onBackToHome }: Props) {
   const { user, authReady, authError, clearAuthMessages, logout } = useAuth();
   const { updateAvailable, isChecking, isUpdating, checkForUpdates, applyUpdate } = useAppUpdate();
-  const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi'>('inventaris');
+  const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi' | 'penilaian'>('inventaris');
   const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const [assets, setAssets] = useState<Asset[]>([]);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
@@ -116,7 +118,10 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     if (shouldCheckMigration) {
       void getLocalDataSummary().then((summary) => {
         const totalLocal =
-          summary.assetCount + summary.studentCount + summary.attendanceDaysCount;
+          summary.assetCount +
+          summary.studentCount +
+          summary.attendanceDaysCount +
+          summary.assessmentCount;
         if (totalLocal > 0) {
           setLocalSummary(summary);
           setShowMigrationBanner(true);
@@ -182,7 +187,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       setLastCloudUid(user.uid);
       setShowMigrationBanner(false);
       setMigrationSuccessMsg(
-        `Berhasil menyinkronkan ${migrated.assetCount} aset, ${migrated.studentCount} siswa, dan ${migrated.attendanceDaysCount} hari absensi ke Cloud!`
+        `Berhasil menyinkronkan ${migrated.assetCount} aset, ${migrated.studentCount} siswa, ${migrated.attendanceDaysCount} hari absensi, dan ${migrated.assessmentCount} mapel penilaian ke Cloud!`
       );
     } finally {
       setIsMigrating(false);
@@ -348,9 +353,10 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
               <div className="text-sm text-emerald-950">
                 <p className="font-bold">Data Lokal Ditemukan di Perangkat Ini</p>
                 <p className="text-emerald-800 mt-0.5">
-                  Terdapat {localSummary.assetCount} aset, {localSummary.studentCount} siswa, dan{' '}
-                  {localSummary.attendanceDaysCount} hari absensi yang sebelumnya tersimpan offline.
-                  Unggah ke akun Cloud agar tampil di komputer &amp; HP lainnya?
+                  Terdapat {localSummary.assetCount} aset, {localSummary.studentCount} siswa,{' '}
+                  {localSummary.attendanceDaysCount} hari absensi, dan {localSummary.assessmentCount}{' '}
+                  mata pelajaran yang sebelumnya tersimpan offline. Unggah ke akun Cloud agar tampil
+                  di komputer &amp; HP lainnya?
                 </p>
               </div>
             </div>
@@ -391,7 +397,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
           </div>
         )}
 
-        {/* Main Menu Switcher: Inventaris vs Absensi Siswa */}
+        {/* Main Menu Switcher: Inventaris, Absensi Siswa, Penilaian Harian */}
         <div className="flex flex-wrap items-center gap-3 mb-6 pb-4 border-b border-slate-200">
           <button
             type="button"
@@ -417,6 +423,19 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
           >
             <ClipboardCheck size={18} />
             <span>Absensi Siswa</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMenu('penilaian')}
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+              activeMenu === 'penilaian'
+                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <BookOpenCheck size={18} />
+            <span>Penilaian Harian</span>
           </button>
         </div>
 
@@ -466,9 +485,13 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
               )}
             </div>
           </>
-        ) : (
+        ) : activeMenu === 'absensi' ? (
           <div className="w-full flex-1">
             <AttendanceManager />
+          </div>
+        ) : (
+          <div className="w-full flex-1">
+            <AssessmentManager />
           </div>
         )}
       </main>

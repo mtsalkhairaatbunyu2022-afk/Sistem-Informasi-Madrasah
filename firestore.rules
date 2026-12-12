@@ -96,6 +96,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSubjectAssessment(data, userId, subjectId) {
+      return data.keys().hasAll(['id', 'ownerId', 'namaMapel', 'scores', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'namaMapel', 'scores', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == subjectId
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && data.namaMapel is string && data.namaMapel.size() >= 1 && data.namaMapel.size() <= 120
+        && data.scores is map && data.scores.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -176,6 +187,25 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['records', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidDateStr(dateId);
+      }
+
+      match /assessments/{subjectId} {
+        allow get: if isOwner(userId) && isValidId(subjectId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(subjectId)
+          && isValidSubjectAssessment(incoming(), userId, subjectId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(subjectId)
+          && isValidSubjectAssessment(incoming(), userId, subjectId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['namaMapel', 'scores', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(subjectId);
       }
     }
   }

@@ -26,3 +26,45 @@ export interface Student {
 // Mapping YYYY-MM-DD -> { [studentId]: AttendanceStatus }
 export type AttendanceMap = Record<string, Record<string, AttendanceStatus>>;
 
+export type PhColumnKey =
+  | 'PH1'
+  | 'PH2'
+  | 'PH3'
+  | 'PH4'
+  | 'PH5'
+  | 'PH6'
+  | 'PH7'
+  | 'PH8'
+  | 'PH9'
+  | 'PH10'
+  | 'PH11'
+  | 'PH12'
+  | 'PH13'
+  | 'PH14'
+  | 'PH15';
+
+export const PH_COLUMNS: PhColumnKey[] = [
+  'PH1',
+  'PH2',
+  'PH3',
+  'PH4',
+  'PH5',
+  'PH6',
+  'PH7',
+  'PH8',
+  'PH9',
+  'PH10',
+  'PH11',
+  'PH12',
+  'PH13',
+  'PH14',
+  'PH15',
+];
+
+export type StudentPhScores = Partial<Record<PhColumnKey, number>>;
+
+export interface SubjectAssessment {
+  id: string;
+  namaMapel: string;
+  scores: Record<string, StudentPhScores>;
+}

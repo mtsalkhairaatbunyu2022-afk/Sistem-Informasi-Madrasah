@@ -20,4 +20,6 @@ export const DIRTY_DOZEN_CASES = [
   'negative-asset-quantity',
   'invalid-attendance-date-id',
   'oversized-attendance-map',
+  'oversized-subject-name',
+  'oversized-assessment-scores-map',
 ] as const;

@@ -187,6 +187,40 @@
         }
       },
       "required": ["date", "ownerId", "records", "createdAt", "updatedAt"]
+    },
+    "SubjectAssessment": {
+      "title": "SubjectAssessment",
+      "description": "Subject container holding daily student assessment scores (PH1-PH15).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaMapel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "scores": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "namaMapel", "scores", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -205,6 +239,10 @@
     "/users/{userId}/attendance/{dateId}": {
       "schema": { "$ref": "#/entities/AttendanceDay" },
       "description": "Daily student attendance records owned by the authenticated user."
+    },
+    "/users/{userId}/assessments/{subjectId}": {
+      "schema": { "$ref": "#/entities/SubjectAssessment" },
+      "description": "Subject-scoped daily student assessments (PH1-PH15) owned by the authenticated user."
     }
   }
 }

@@ -20,14 +20,25 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
+import {
+  Asset,
+  AttendanceMap,
+  AttendanceStatus,
+  PH_COLUMNS,
+  PhColumnKey,
+  Student,
+  StudentPhScores,
+  SubjectAssessment,
+} from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  getAssessments,
   getAssets,
   getAttendanceMap,
   getLastCloudUid,
   getStudents,
   hasPendingOfflineSync,
+  saveAssessments,
   saveAssets,
   saveAttendanceMap,
   saveStudents,
@@ -164,6 +175,44 @@ function sanitizeDayRecords(
     }
   }
   return cleaned;
+}
+
+function sanitizeAssessmentScoresMap(
+  rawScores: Record<string, StudentPhScores> | undefined
+): Record<string, StudentPhScores> {
+  const cleaned: Record<string, StudentPhScores> = {};
+  if (!rawScores || typeof rawScores !== 'object') return cleaned;
+
+  let studentCount = 0;
+  for (const [studentId, phMap] of Object.entries(rawScores)) {
+    if (studentCount >= 1000) break;
+    if (!studentId || !phMap || typeof phMap !== 'object') continue;
+
+    const cleanStudentScores: StudentPhScores = {};
+    let hasValue = false;
+    for (const phKey of PH_COLUMNS) {
+      const rawVal = phMap[phKey];
+      if (rawVal === undefined || rawVal === null) continue;
+      const num = Number(rawVal);
+      if (Number.isFinite(num) && num >= 0 && num <= 100) {
+        cleanStudentScores[phKey] = Math.round(num * 100) / 100;
+        hasValue = true;
+      }
+    }
+
+    if (hasValue) {
+      cleaned[studentId] = cleanStudentScores;
+      studentCount++;
+    }
+  }
+  return cleaned;
+}
+
+function buildSubjectAssessmentMutableFields(subject: SubjectAssessment) {
+  return {
+    namaMapel: clampStr(subject.namaMapel, 120, 'Mata Pelajaran'),
+    scores: sanitizeAssessmentScoresMap(subject.scores),
+  };
 }
 
 // --- Real-time Subscriptions (always gated on authReady && uid) ---
@@ -331,6 +380,58 @@ export function subscribeCloudAttendance(
       ) {
         setLastCloudUid(uid);
         void saveAttendanceMap(nextMap);
+      }
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, colPath);
+    }
+  );
+}
+
+export function subscribeCloudAssessments(
+  uid: string,
+  onData: (items: SubjectAssessment[]) => void
+): Unsubscribe {
+  const colPath = `users/${uid}/assessments`;
+  const q = query(
+    collection(db, 'users', uid, 'assessments'),
+    where('ownerId', '==', uid),
+    limit(200)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: SubjectAssessment[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: String(d.id || docSnap.id),
+          namaMapel: String(d.namaMapel || ''),
+          scores: sanitizeAssessmentScoresMap(d.scores as Record<string, StudentPhScores>),
+        };
+      });
+      items.sort((a, b) => a.namaMapel.localeCompare(b.namaMapel, 'id'));
+
+      const isOfflineEmptyCache =
+        items.length === 0 &&
+        snapshot.metadata.fromCache &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        getLastCloudUid() === uid;
+
+      if (isOfflineEmptyCache) {
+        void getAssessments().then((mirrored) => {
+          if (mirrored.length > 0) onData(mirrored);
+          else onData([]);
+        });
+        return;
+      }
+
+      onData(items);
+
+      if ((!snapshot.metadata.fromCache || items.length > 0) && !hasPendingOfflineSync()) {
+        setLastCloudUid(uid);
+        void saveAssessments(items);
       }
     },
     (error) => {
@@ -585,32 +686,139 @@ export async function updateCloudStudentAttendanceByDates(
   }
 }
 
+export async function saveCloudAssessmentSubject(
+  uid: string,
+  subject: SubjectAssessment
+): Promise<void> {
+  const id = sanitizeId(subject.id);
+  const path = `users/${uid}/assessments/${id}`;
+  const docRef = doc(db, 'users', uid, 'assessments', id);
+  const mutable = buildSubjectAssessmentMutableFields(subject);
+
+  try {
+    const existing = await getDocSafe(docRef);
+    if (existing && existing.exists()) {
+      await updateDoc(docRef, {
+        ...mutable,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id,
+        ownerId: uid,
+        ...mutable,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudAssessmentSubject(
+  uid: string,
+  subjectId: string
+): Promise<void> {
+  const id = sanitizeId(subjectId);
+  const path = `users/${uid}/assessments/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'assessments', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveCloudAssessmentPhScores(
+  uid: string,
+  subjectId: string,
+  namaMapel: string,
+  phKey: PhColumnKey,
+  studentScores: Record<string, number | null>
+): Promise<void> {
+  const id = sanitizeId(subjectId);
+  const path = `users/${uid}/assessments/${id}`;
+  const docRef = doc(db, 'users', uid, 'assessments', id);
+
+  try {
+    const existingSnap = await getDocSafe(docRef);
+    const existingScores =
+      existingSnap && existingSnap.exists()
+        ? sanitizeAssessmentScoresMap(existingSnap.data().scores as Record<string, StudentPhScores>)
+        : {};
+
+    const mergedScores: Record<string, StudentPhScores> = { ...existingScores };
+    for (const [studentId, score] of Object.entries(studentScores)) {
+      const current = { ...(mergedScores[studentId] || {}) };
+      if (score === null) {
+        delete current[phKey];
+      } else {
+        const num = Number(score);
+        if (Number.isFinite(num) && num >= 0 && num <= 100) {
+          current[phKey] = Math.round(num * 100) / 100;
+        }
+      }
+
+      if (Object.keys(current).length === 0) {
+        delete mergedScores[studentId];
+      } else {
+        mergedScores[studentId] = current;
+      }
+    }
+
+    const sanitizedScores = sanitizeAssessmentScoresMap(mergedScores);
+
+    if (existingSnap && existingSnap.exists()) {
+      await updateDoc(docRef, {
+        namaMapel: clampStr(existingSnap.data().namaMapel || namaMapel, 120, 'Mata Pelajaran'),
+        scores: sanitizedScores,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id,
+        ownerId: uid,
+        namaMapel: clampStr(namaMapel, 120, 'Mata Pelajaran'),
+        scores: sanitizedScores,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 // --- Local IndexedDB Detection & One-Click Cloud Migration ---
 
 export interface LocalDataSummary {
   assetCount: number;
   studentCount: number;
   attendanceDaysCount: number;
+  assessmentCount: number;
 }
 
 export async function getLocalDataSummary(): Promise<LocalDataSummary> {
-  const [assets, students, attendanceMap] = await Promise.all([
+  const [assets, students, attendanceMap, assessments] = await Promise.all([
     getAssets(),
     getStudents(),
     getAttendanceMap(),
+    getAssessments(),
   ]);
   return {
     assetCount: assets.length,
     studentCount: students.length,
     attendanceDaysCount: Object.keys(attendanceMap).length,
+    assessmentCount: assessments.length,
   };
 }
 
 export async function migrateLocalDataToCloud(uid: string): Promise<LocalDataSummary> {
-  const [assets, students, attendanceMap] = await Promise.all([
+  const [assets, students, attendanceMap, assessments] = await Promise.all([
     getAssets(),
     getStudents(),
     getAttendanceMap(),
+    getAssessments(),
   ]);
 
   for (const asset of assets) {
@@ -642,9 +850,14 @@ export async function migrateLocalDataToCloud(uid: string): Promise<LocalDataSum
     await saveCloudDayAttendance(uid, dateStr, dayRecord);
   }
 
+  for (const subject of assessments) {
+    await saveCloudAssessmentSubject(uid, subject);
+  }
+
   return {
     assetCount: assets.length,
     studentCount: students.length,
     attendanceDaysCount: Object.keys(attendanceMap).length,
+    assessmentCount: assessments.length,
   };
 }

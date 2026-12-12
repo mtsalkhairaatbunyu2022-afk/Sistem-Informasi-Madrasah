@@ -145,12 +145,13 @@ export default function StudentDataManager({
       <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Data Siswa & Unggah Excel</h2>
+            <h2 className="text-lg font-bold text-slate-800">Data Siswa &amp; Unggah Excel</h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Bisa dalam 1 sheet untuk semua kelas (<span className="font-semibold text-slate-700">Kelas VII, VIII, IX</span>). Kolom:{' '}
+              Bisa dalam <span className="font-semibold text-slate-700">1 sheet tunggal</span> maupun{' '}
+              <span className="font-semibold text-slate-700">multi sheet</span> (misal tiap kelas di sheet terpisah: VII, VIII, IX). Kolom:{' '}
               <span className="font-semibold text-slate-700">NAMA</span>,{' '}
-              <span className="font-semibold text-slate-700">KELAS</span>{' '}
-              (kolom <span className="font-semibold text-slate-700">NOMOR</span> opsional).
+              <span className="font-semibold text-slate-700">KELAS</span> (opsional jika sudah tertulis di nama sheet), dan{' '}
+              <span className="font-semibold text-slate-700">NOMOR</span> (opsional).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -408,6 +409,9 @@ export default function StudentDataManager({
                   <option value="VII">VII (7)</option>
                   <option value="VIII">VIII (8)</option>
                   <option value="IX">IX (9)</option>
+                  {!['VII', 'VIII', 'IX'].includes(kelasInput) && (
+                    <option value={kelasInput}>{kelasInput}</option>
+                  )}
                 </select>
               </div>
               <div className="pt-2 flex justify-end gap-2">

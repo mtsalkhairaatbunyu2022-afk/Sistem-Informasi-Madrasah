@@ -1,9 +1,17 @@
 import { get, set } from 'idb-keyval';
-import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
+import {
+  Asset,
+  AttendanceMap,
+  AttendanceStatus,
+  PhColumnKey,
+  Student,
+  SubjectAssessment,
+} from '../types';
 
 const STORE_KEY = 'inventaris_madrasah_assets';
 const STUDENTS_STORE_KEY = 'inventaris_madrasah_students';
 const ATTENDANCE_STORE_KEY = 'inventaris_madrasah_attendance';
+const ASSESSMENTS_STORE_KEY = 'inventaris_madrasah_assessments';
 const PENDING_OFFLINE_SYNC_KEY = 'sim_pending_offline_sync_v1';
 const LAST_CLOUD_UID_KEY = 'sim_last_cloud_uid_v1';
 
@@ -189,3 +197,70 @@ export async function updateStudentAttendanceByDates(
   await saveAttendanceMap(map);
   return map;
 }
+
+// --- Assessment Storage (Penilaian Harian PH1-PH15) ---
+export async function getAssessments(): Promise<SubjectAssessment[]> {
+  const list = await get<SubjectAssessment[]>(ASSESSMENTS_STORE_KEY);
+  return (list || []).sort((a, b) => a.namaMapel.localeCompare(b.namaMapel, 'id'));
+}
+
+export async function saveAssessments(items: SubjectAssessment[]): Promise<void> {
+  const sorted = [...items].sort((a, b) => a.namaMapel.localeCompare(b.namaMapel, 'id'));
+  await set(ASSESSMENTS_STORE_KEY, sorted);
+}
+
+export async function saveLocalAssessmentSubject(
+  subject: SubjectAssessment
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  const idx = list.findIndex((item) => item.id === subject.id);
+  if (idx >= 0) {
+    list[idx] = subject;
+  } else {
+    list.push(subject);
+  }
+  await saveAssessments(list);
+  return getAssessments();
+}
+
+export async function deleteLocalAssessmentSubject(
+  subjectId: string
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  const next = list.filter((item) => item.id !== subjectId);
+  await saveAssessments(next);
+  return next;
+}
+
+export async function saveLocalAssessmentPhScores(
+  subjectId: string,
+  phKey: PhColumnKey,
+  studentScores: Record<string, number | null>
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  const next = list.map((subj) => {
+    if (subj.id !== subjectId) return subj;
+    const nextScores = { ...(subj.scores || {}) };
+    for (const [studentId, score] of Object.entries(studentScores)) {
+      const currentStudentScores = { ...(nextScores[studentId] || {}) };
+      if (score === null) {
+        delete currentStudentScores[phKey];
+      } else {
+        currentStudentScores[phKey] = score;
+      }
+
+      if (Object.keys(currentStudentScores).length === 0) {
+        delete nextScores[studentId];
+      } else {
+        nextScores[studentId] = currentStudentScores;
+      }
+    }
+    return {
+      ...subj,
+      scores: nextScores,
+    };
+  });
+  await saveAssessments(next);
+  return next;
+}
+

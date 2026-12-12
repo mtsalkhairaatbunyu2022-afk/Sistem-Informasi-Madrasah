@@ -28,77 +28,154 @@ export function getBaseGrade(kelas: string): string {
   return upper;
 }
 
+export function inferKelasFromSheetName(sheetName: string): string | null {
+  const cleaned = sheetName.trim().toUpperCase();
+  if (!cleaned) return null;
+
+  // Match Roman grade (VIII before VII so VIII doesn't match VII)
+  const romanMatch = cleaned.match(/\b(?:KELAS\s*)?(VIII|VII|IX)(?:[\s\-_]*([A-Z0-9]{1,3}))?\b/);
+  if (romanMatch) {
+    const base = romanMatch[1];
+    const suffix = romanMatch[2] ? romanMatch[2].trim() : '';
+    return suffix ? `${base} ${suffix}`.slice(0, 20) : base;
+  }
+
+  // Match numeric grade 7, 8, or 9 (e.g. "7", "Kelas 7", "8A", "9-B")
+  const numMatch = cleaned.match(/\b(?:KELAS\s*)?([789])(?:[\s\-_]*([A-Z]{1,3}))?\b/);
+  if (numMatch) {
+    const base = normalizeKelas(numMatch[1]);
+    const suffix = numMatch[2] ? numMatch[2].trim() : '';
+    return suffix ? `${base} ${suffix}`.slice(0, 20) : base;
+  }
+
+  return null;
+}
+
 export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) {
+  if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
     throw new Error('File Excel tidak memiliki sheet data.');
   }
 
-  const worksheet = workbook.Sheets[firstSheetName];
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+  const allStudents: Student[] = [];
+  const isMultiSheet = workbook.SheetNames.length > 1;
 
-  if (!rows || rows.length === 0) {
-    throw new Error('File Excel kosong.');
-  }
+  for (const sheetName of workbook.SheetNames) {
+    const worksheet = workbook.Sheets[sheetName];
+    if (!worksheet) continue;
 
-  // Locate header row within first 15 rows
-  let headerRowIdx = -1;
-  let nomorCol = -1;
-  let namaCol = 0;
-  let kelasCol = 1;
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+    if (!rows || rows.length === 0) continue;
 
-  for (let i = 0; i < Math.min(rows.length, 15); i++) {
-    const row = rows[i].map(cell => String(cell ?? '').trim().toUpperCase());
-    const foundNama = row.findIndex(col => col === 'NAMA' || col === 'NAMA SISWA' || col.includes('NAMA'));
-    const foundKelas = row.findIndex(col => col === 'KELAS' || col.includes('KELAS'));
-    const foundNomor = row.findIndex(
-      col => col === 'NOMOR' || col === 'NO' || col === 'NO.' || col === 'NO URUT' || col === 'NOMOR URUT'
-    );
+    const sheetKelas = inferKelasFromSheetName(sheetName);
 
-    if (foundNama !== -1 && (foundKelas !== -1 || foundNomor !== -1)) {
-      headerRowIdx = i;
-      namaCol = foundNama;
-      kelasCol = foundKelas !== -1 ? foundKelas : (foundNomor !== -1 ? 2 : 1);
-      nomorCol = foundNomor;
-      break;
+    // Locate header row within first 15 rows
+    let headerRowIdx = -1;
+    let nomorCol = -1;
+    let namaCol = 0;
+    let kelasCol = -1;
+
+    for (let i = 0; i < Math.min(rows.length, 15); i++) {
+      const row = rows[i].map((cell) => String(cell ?? '').trim().toUpperCase());
+      const foundNama = row.findIndex(
+        (col) => col === 'NAMA' || col === 'NAMA SISWA' || col === 'NAMA LENGKAP' || col.includes('NAMA')
+      );
+      const foundKelas = row.findIndex((col) => col === 'KELAS' || col.includes('KELAS'));
+      const foundNomor = row.findIndex(
+        (col) =>
+          col === 'NOMOR' ||
+          col === 'NO' ||
+          col === 'NO.' ||
+          col === 'NO URUT' ||
+          col === 'NOMOR URUT'
+      );
+
+      const isExplicitNamaHeader =
+        foundNama !== -1 &&
+        (row[foundNama] === 'NAMA' ||
+          row[foundNama] === 'NAMA SISWA' ||
+          row[foundNama] === 'NAMA LENGKAP');
+
+      if (
+        foundNama !== -1 &&
+        (foundKelas !== -1 || foundNomor !== -1 || isExplicitNamaHeader)
+      ) {
+        headerRowIdx = i;
+        namaCol = foundNama;
+        kelasCol = foundKelas;
+        nomorCol = foundNomor;
+        break;
+      }
+    }
+
+    // If multi-sheet workbook has an auxiliary sheet without headers/student columns, skip it safely
+    if (headerRowIdx === -1) {
+      if (isMultiSheet && !sheetKelas) {
+        continue;
+      }
+      // Heuristic for headerless sheets: [Nomor, Nama, Kelas] vs [Nama, Kelas]
+      const firstNonEmpty = rows.find((r) => r && r.some((c) => String(c ?? '').trim() !== ''));
+      if (!firstNonEmpty) continue;
+      const col0 = String(firstNonEmpty[0] ?? '').trim();
+      if (/^\d+$/.test(col0) && firstNonEmpty.length >= 2) {
+        nomorCol = 0;
+        namaCol = 1;
+        kelasCol = firstNonEmpty.length >= 3 ? 2 : -1;
+      } else {
+        namaCol = 0;
+        kelasCol = firstNonEmpty.length >= 2 ? 1 : -1;
+      }
+    }
+
+    const startIdx = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
+    let autoNomor = 1;
+
+    for (let i = startIdx; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || row.length === 0) continue;
+
+      const rawNama = String(row[namaCol] ?? '').trim().slice(0, 150);
+      if (!rawNama) continue;
+
+      // Skip accidental repeated header row
+      const upperNama = rawNama.toUpperCase();
+      if (
+        upperNama === 'NAMA' ||
+        upperNama === 'NAMA SISWA' ||
+        upperNama === 'NAMA LENGKAP'
+      ) {
+        continue;
+      }
+
+      const rawNomor = nomorCol !== -1 ? Number(String(row[nomorCol] ?? '').trim()) : NaN;
+      const nomor =
+        !isNaN(rawNomor) && rawNomor > 0
+          ? Math.min(Math.floor(rawNomor), 100000)
+          : autoNomor;
+
+      const rawKelasCell = kelasCol !== -1 ? String(row[kelasCol] ?? '').trim() : '';
+      const resolvedKelas = rawKelasCell
+        ? normalizeKelas(rawKelasCell)
+        : sheetKelas || 'VII';
+
+      allStudents.push({
+        id: crypto.randomUUID(),
+        nomor,
+        nama: rawNama,
+        kelas: resolvedKelas.slice(0, 20),
+      });
+      autoNomor++;
     }
   }
 
-  const startIdx = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
-  const students: Student[] = [];
-  let autoNomor = 1;
-
-  for (let i = startIdx; i < rows.length; i++) {
-    const row = rows[i];
-    if (!row || row.length === 0) continue;
-
-    const rawNama = String(row[namaCol] ?? '').trim().slice(0, 150);
-    if (!rawNama) continue;
-
-    // Skip accidental repeated header row
-    if (rawNama.toUpperCase() === 'NAMA' || rawNama.toUpperCase() === 'NAMA SISWA') continue;
-
-    const rawNomor = nomorCol !== -1 ? Number(String(row[nomorCol] ?? '').trim()) : NaN;
-    const nomor = !isNaN(rawNomor) && rawNomor > 0 ? Math.min(Math.floor(rawNomor), 100000) : autoNomor;
-    const rawKelas = row[kelasCol];
-    const kelas = normalizeKelas(rawKelas).slice(0, 20);
-
-    students.push({
-      id: crypto.randomUUID(),
-      nomor,
-      nama: rawNama,
-      kelas,
-    });
-    autoNomor++;
+  if (allStudents.length === 0) {
+    throw new Error(
+      'Tidak ada data siswa valid yang ditemukan. Pastikan terdapat kolom NAMA dan KELAS (atau nama sheet mencantumkan kelas, misal VII / VIII / IX). Kolom NOMOR opsional.'
+    );
   }
 
-  if (students.length === 0) {
-    throw new Error('Tidak ada data siswa valid yang ditemukan. Pastikan terdapat kolom NAMA dan KELAS (kolom NOMOR opsional).');
-  }
-
-  return students;
+  return allStudents;
 }
 
 export async function downloadStudentTemplateExcel(): Promise<void> {
