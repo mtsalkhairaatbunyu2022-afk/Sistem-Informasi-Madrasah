@@ -706,6 +706,19 @@ export async function saveCloudDayAttendance(
   }
 }
 
+export async function deleteCloudDayAttendance(
+  uid: string,
+  date: string
+): Promise<void> {
+  const safeDate = sanitizeDateStr(date);
+  const path = `users/${uid}/attendance/${safeDate}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'attendance', safeDate));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function updateCloudStudentAttendanceByDates(
   uid: string,
   studentId: string,

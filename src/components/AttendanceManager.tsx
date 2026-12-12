@@ -12,17 +12,20 @@ import {
   X,
   Pencil,
   CalendarRange,
+  Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+  deleteDayAttendance,
   getAttendanceMap,
   markPendingOfflineSync,
   saveDayAttendance,
   updateStudentAttendanceByDates,
 } from '../lib/storage';
 import {
+  deleteCloudDayAttendance,
   saveCloudDayAttendance,
   subscribeCloudAttendance,
   updateCloudStudentAttendanceByDates,
@@ -34,7 +37,6 @@ import {
   getBaseGrade,
   getCurrentAcademicContext,
   getSemesterMonthPrefixes,
-  matchesMonthFilter,
   SemesterType,
 } from '../lib/attendanceExcel';
 import MiniCalendar, {
@@ -94,8 +96,12 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   const [saveNotification, setSaveNotification] = useState<string | null>(null);
   const [isToastPaused, setIsToastPaused] = useState(false);
 
-  // Filters
-  const [classFilter, setClassFilter] = useState<'ALL' | 'VII' | 'VIII' | 'IX'>('ALL');
+  // Delete attendance by selected day modal states
+  const [isDeleteDayModalOpen, setIsDeleteDayModalOpen] = useState(false);
+  const [deleteTargetDate, setDeleteTargetDate] = useState<string>(getTodayDateStr);
+  const [isDeletingDay, setIsDeletingDay] = useState(false);
+
+  // Filters (khusus siswa Kelas IX)
   const [searchQuery, setSearchQuery] = useState('');
 
   // Rekap Absensi Siswa states
@@ -165,13 +171,18 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
     setHasUnsavedChanges(true);
   };
 
-  const filteredStudents = students.filter(student => {
-    const matchesClass = classFilter === 'ALL' ? true : getBaseGrade(student.kelas) === classFilter;
-    const matchesSearch = searchQuery
-      ? student.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        String(student.nomor).includes(searchQuery)
-      : true;
-    return matchesClass && matchesSearch;
+  const classIXStudents = students.filter(
+    student => getBaseGrade(student.kelas) === 'IX'
+  );
+
+  const filteredStudents = classIXStudents.filter(student => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      student.nama.toLowerCase().includes(q) ||
+      String(student.nomor).includes(searchQuery) ||
+      student.kelas.toLowerCase().includes(q)
+    );
   });
 
   const handleMarkAllPresent = () => {
@@ -245,24 +256,61 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   };
 
   const handleDownloadRecap = async () => {
-    const targetStudents =
-      classFilter === 'ALL'
-        ? students
-        : students.filter(s => getBaseGrade(s.kelas) === classFilter);
-
-    const parts: string[] = [];
-    if (classFilter !== 'ALL') parts.push(`Kelas_${classFilter}`);
+    const parts: string[] = ['Kelas_IX'];
     if (recapScope === 'month') {
       parts.push(`${BULAN_INDONESIA[recapMonth]}_${recapYear}`);
     }
 
-    await exportAttendanceRecapToExcel(targetStudents, attendanceMap, {
+    await exportAttendanceRecapToExcel(classIXStudents, attendanceMap, {
       monthPrefix: activeMonthFilter,
       fileSuffix: parts.join('_'),
     });
   };
 
   const recordedDates = new Set(Object.keys(attendanceMap));
+  const recordedDatesSorted = Object.keys(attendanceMap)
+    .filter((d) => Object.keys(attendanceMap[d] || {}).length > 0)
+    .sort((a, b) => b.localeCompare(a));
+
+  const openDeleteDayModal = (preferredDate?: string) => {
+    const initialDate =
+      preferredDate && Object.keys(attendanceMap[preferredDate] || {}).length > 0
+        ? preferredDate
+        : recordedDatesSorted[0] || selectedDate;
+    setDeleteTargetDate(initialDate);
+    setIsDeleteDayModalOpen(true);
+  };
+
+  const deleteTargetRecordCount = Object.keys(attendanceMap[deleteTargetDate] || {}).length;
+
+  const handleConfirmDeleteDayAttendance = async () => {
+    if (!deleteTargetDate || deleteTargetRecordCount === 0) return;
+    setIsDeletingDay(true);
+    try {
+      if (user && user.emailVerified) {
+        await deleteCloudDayAttendance(user.uid, deleteTargetDate);
+      } else {
+        const updated = await deleteDayAttendance(deleteTargetDate);
+        markPendingOfflineSync();
+        setAttendanceMap(updated);
+      }
+
+      if (deleteTargetDate === selectedDate) {
+        setDraftDayRecords({});
+        setHasUnsavedChanges(false);
+      }
+
+      const deletedLabel = formatIndonesianDate(deleteTargetDate);
+      const countLabel = deleteTargetRecordCount;
+      setIsDeleteDayModalOpen(false);
+      setIsToastPaused(false);
+      setSaveNotification(
+        `Semua absensi tanggal ${deletedLabel} (${countLabel} data) berhasil dihapus.`
+      );
+    } finally {
+      setIsDeletingDay(false);
+    }
+  };
 
   // Daily draft summary counts for Input Absensi header
   const dailySummary = filteredStudents.reduce(
@@ -293,15 +341,10 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   const availableAcademicStartYears = [currentAcademic, currentAcademic + 1];
 
   const handleDownloadSemesterRecap = async () => {
-    const targetStudents =
-      classFilter === 'ALL'
-        ? students
-        : students.filter((s) => getBaseGrade(s.kelas) === classFilter);
-
-    await exportAttendanceSemesterRecapToExcel(targetStudents, attendanceMap, {
+    await exportAttendanceSemesterRecapToExcel(classIXStudents, attendanceMap, {
       academicStartYear,
       semester: semesterType,
-      gradeLabel: classFilter === 'ALL' ? undefined : `Kelas ${classFilter}`,
+      gradeLabel: 'Kelas IX',
     });
   };
 
@@ -450,7 +493,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
             <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
                 <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-                  Input Absensi Tanggal Terpilih
+                  Input Absensi Kelas IX · Tanggal Terpilih
                 </p>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-800 mt-0.5">
                   {formatIndonesianDate(selectedDate)}
@@ -466,48 +509,54 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                 </div>
               </div>
 
-              {students.length > 0 && (
+              {(classIXStudents.length > 0 || recordedDatesSorted.length > 0) && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleMarkAllPresent}
-                    className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <CheckCheck size={16} />
-                    <span>Semua Hadir (H)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSaving || filledDraftCount === 0}
-                    onClick={handleSaveAttendance}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <Save size={16} />
-                    <span>{isSaving ? 'Menyimpan...' : 'Simpan Absensi'}</span>
-                  </button>
+                  {classIXStudents.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleMarkAllPresent}
+                        className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <CheckCheck size={16} />
+                        <span>Semua Hadir (H)</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaving || filledDraftCount === 0}
+                        onClick={handleSaveAttendance}
+                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Save size={16} />
+                        <span>{isSaving ? 'Menyimpan...' : 'Simpan Absensi'}</span>
+                      </button>
+                    </>
+                  )}
+                  {recordedDatesSorted.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openDeleteDayModal(selectedDate)}
+                      className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      title="Hapus semua absensi siswa pada hari tertentu"
+                    >
+                      <Trash2 size={15} />
+                      <span>
+                        {recordedDates.has(selectedDate)
+                          ? 'Hapus Absensi Hari Ini'
+                          : 'Hapus Absensi Per Hari'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            {students.length > 0 && (
+            {classIXStudents.length > 0 && (
               <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                    {(['ALL', 'VII', 'VIII', 'IX'] as const).map(grade => (
-                      <button
-                        key={grade}
-                        type="button"
-                        onClick={() => setClassFilter(grade)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                          classFilter === grade
-                            ? 'bg-white text-emerald-800 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {grade === 'ALL' ? 'Semua' : `Kelas ${grade}`}
-                      </button>
-                    ))}
-                  </div>
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                    Khusus Kelas IX ({classIXStudents.length} siswa)
+                  </span>
                   {hasUnsavedChanges && (
                     <span className="text-xs font-medium text-amber-700">
                       Ada perubahan belum disimpan
@@ -528,14 +577,16 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
               </div>
             )}
 
-            {students.length === 0 ? (
+            {classIXStudents.length === 0 ? (
               <div className="p-12 text-center">
                 <div className="flex justify-center mb-3 text-slate-300">
                   <Users size={48} />
                 </div>
-                <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
+                <h3 className="text-base font-semibold text-slate-700">
+                  Data siswa Kelas IX belum tersedia
+                </h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan buka menu <strong>Data Siswa</strong> untuk mengunggah daftar siswa dalam format Excel atau menambahkannya secara manual.
+                  Menu absensi ini khusus untuk siswa <strong>Kelas IX</strong>. Silakan buka menu <strong>Data Siswa</strong> untuk mengunggah atau menambahkan siswa Kelas IX.
                 </p>
                 {onOpenStudentsMenu && (
                   <button
@@ -564,7 +615,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                       {filteredStudents.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="p-8 text-center text-slate-500">
-                            Tidak ada siswa yang sesuai dengan filter kelas atau pencarian.
+                            Tidak ada siswa Kelas IX yang sesuai dengan pencarian.
                           </td>
                         </tr>
                       ) : (
@@ -637,9 +688,9 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
           <div className="bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa</h2>
+                <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa · Kelas IX</h2>
                 <p className="text-sm text-slate-500 mt-0.5">
-                  Ringkasan jumlah kehadiran siswa (H, I, S, A) dari data absensi yang telah disimpan.
+                  Ringkasan jumlah kehadiran siswa Kelas IX (H, I, S, A) dari data absensi yang telah disimpan.
                 </p>
               </div>
 
@@ -694,37 +745,35 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
 
                 <button
                   type="button"
-                  disabled={students.length === 0}
+                  disabled={classIXStudents.length === 0}
                   onClick={handleDownloadRecap}
                   className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
                   <FileSpreadsheet size={16} />
                   <span>Unduh Rekap Excel</span>
                 </button>
+
+                {recordedDatesSorted.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteDayModal()}
+                    className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 size={15} />
+                    <span>Hapus Absensi Per Hari</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
 
           {/* Recap Table */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            {students.length > 0 && (
+            {classIXStudents.length > 0 && (
               <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-                <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                  {(['ALL', 'VII', 'VIII', 'IX'] as const).map(grade => (
-                    <button
-                      key={grade}
-                      type="button"
-                      onClick={() => setClassFilter(grade)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        classFilter === grade
-                          ? 'bg-white text-emerald-800 shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {grade === 'ALL' ? 'Semua' : `Kelas ${grade}`}
-                    </button>
-                  ))}
-                </div>
+                <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 w-fit">
+                  Khusus Kelas IX ({classIXStudents.length} siswa)
+                </span>
 
                 <div className="relative w-full md:w-72">
                   <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -739,14 +788,16 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
               </div>
             )}
 
-            {students.length === 0 ? (
+            {classIXStudents.length === 0 ? (
               <div className="p-12 text-center">
                 <div className="flex justify-center mb-3 text-slate-300">
                   <Users size={48} />
                 </div>
-                <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
+                <h3 className="text-base font-semibold text-slate-700">
+                  Data siswa Kelas IX belum tersedia
+                </h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui menu <strong>Data Siswa</strong>.
+                  Menu absensi ini khusus untuk siswa <strong>Kelas IX</strong>. Silakan tambahkan atau unggah data siswa Kelas IX terlebih dahulu melalui menu <strong>Data Siswa</strong>.
                 </p>
                 {onOpenStudentsMenu && (
                   <button
@@ -842,10 +893,10 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-800">
-                  Rekap Absensi Semester ({semesterType === 'ganjil' ? 'Ganjil' : 'Genap'})
+                  Rekap Absensi Semester ({semesterType === 'ganjil' ? 'Ganjil' : 'Genap'}) · Kelas IX
                 </h2>
                 <p className="text-sm text-slate-500 mt-0.5">
-                  Akumulasi kehadiran siswa selama 1 semester · Tahun Pelajaran{' '}
+                  Akumulasi kehadiran siswa Kelas IX selama 1 semester · Tahun Pelajaran{' '}
                   <strong className="text-slate-700">
                     {academicStartYear}/{academicStartYear + 1}
                   </strong>{' '}
@@ -894,36 +945,34 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
 
                 <button
                   type="button"
-                  disabled={students.length === 0}
+                  disabled={classIXStudents.length === 0}
                   onClick={() => void handleDownloadSemesterRecap()}
                   className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
                   <FileSpreadsheet size={16} />
                   <span>Unduh Rekap Semester</span>
                 </button>
+
+                {recordedDatesSorted.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteDayModal()}
+                    className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 size={15} />
+                    <span>Hapus Absensi Per Hari</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            {students.length > 0 && (
+            {classIXStudents.length > 0 && (
               <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-                <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                  {(['ALL', 'VII', 'VIII', 'IX'] as const).map((grade) => (
-                    <button
-                      key={grade}
-                      type="button"
-                      onClick={() => setClassFilter(grade)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        classFilter === grade
-                          ? 'bg-white text-emerald-800 shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {grade === 'ALL' ? 'Semua' : `Kelas ${grade}`}
-                    </button>
-                  ))}
-                </div>
+                <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 w-fit">
+                  Khusus Kelas IX ({classIXStudents.length} siswa)
+                </span>
 
                 <div className="relative w-full md:w-72">
                   <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -938,14 +987,16 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
               </div>
             )}
 
-            {students.length === 0 ? (
+            {classIXStudents.length === 0 ? (
               <div className="p-12 text-center">
                 <div className="flex justify-center mb-3 text-slate-300">
                   <Users size={48} />
                 </div>
-                <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
+                <h3 className="text-base font-semibold text-slate-700">
+                  Data siswa Kelas IX belum tersedia
+                </h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui menu <strong>Data Siswa</strong>.
+                  Menu absensi ini khusus untuk siswa <strong>Kelas IX</strong>. Silakan tambahkan atau unggah data siswa Kelas IX terlebih dahulu melalui menu <strong>Data Siswa</strong>.
                 </p>
                 {onOpenStudentsMenu && (
                   <button
@@ -1050,6 +1101,120 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
           onClose={() => setEditingRecapStudent(null)}
           onSave={handleSaveRecapCorrection}
         />
+      )}
+
+      {/* Modal Hapus Semua Absensi Berdasarkan Hari Tertentu */}
+      {isDeleteDayModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">
+                  Hapus Semua Absensi Per Hari
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Pilih tanggal tertentu untuk menghapus seluruh data absensi siswa pada hari tersebut.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeleteDayModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Pilih Tanggal
+              </label>
+              <input
+                type="date"
+                value={deleteTargetDate}
+                onChange={(e) => setDeleteTargetDate(e.target.value)}
+                className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+              />
+            </div>
+
+            {recordedDatesSorted.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-slate-500">
+                  Atau pilih dari daftar tanggal yang memiliki data absensi ({recordedDatesSorted.length}):
+                </p>
+                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {recordedDatesSorted.map((dateStr) => {
+                    const count = Object.keys(attendanceMap[dateStr] || {}).length;
+                    const isPicked = deleteTargetDate === dateStr;
+                    return (
+                      <button
+                        key={dateStr}
+                        type="button"
+                        onClick={() => setDeleteTargetDate(dateStr)}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
+                          isPicked
+                            ? 'bg-red-50 text-red-900 font-bold'
+                            : 'bg-white hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span>{formatIndonesianDate(dateStr)}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded font-semibold tabular-nums ${
+                            isPicked
+                              ? 'bg-red-200/80 text-red-900'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {count} data
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div
+              className={`p-3 rounded-lg border text-xs leading-relaxed ${
+                deleteTargetRecordCount > 0
+                  ? 'bg-red-50 border-red-200 text-red-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              {deleteTargetRecordCount > 0 ? (
+                <>
+                  Seluruh <strong>{deleteTargetRecordCount} data absensi siswa</strong> pada hari{' '}
+                  <strong>{formatIndonesianDate(deleteTargetDate)}</strong> akan dihapus permanen.
+                </>
+              ) : (
+                <>
+                  Belum ada data absensi tersimpan pada tanggal{' '}
+                  <strong>{formatIndonesianDate(deleteTargetDate)}</strong>.
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingDay}
+                onClick={() => setIsDeleteDayModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingDay || deleteTargetRecordCount === 0}
+                onClick={() => void handleConfirmDeleteDayAttendance()}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-sm font-semibold flex items-center gap-1.5 transition-colors"
+              >
+                <Trash2 size={15} />
+                <span>{isDeletingDay ? 'Menghapus...' : 'Hapus Semua Absensi'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

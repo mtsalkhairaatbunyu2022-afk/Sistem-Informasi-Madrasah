@@ -473,7 +473,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
             }`}
           >
             <ClipboardCheck size={18} />
-            <span>Absensi Siswa</span>
+            <span>Absensi Siswa (Kelas IX)</span>
           </button>
 
           <button

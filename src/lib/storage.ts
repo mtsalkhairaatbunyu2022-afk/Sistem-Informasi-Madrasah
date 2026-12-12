@@ -190,6 +190,15 @@ export async function saveDayAttendance(
   return map;
 }
 
+export async function deleteDayAttendance(date: string): Promise<AttendanceMap> {
+  const map = await getAttendanceMap();
+  if (map[date]) {
+    delete map[date];
+    await saveAttendanceMap(map);
+  }
+  return map;
+}
+
 export async function updateStudentAttendanceByDates(
   studentId: string,
   changes: Record<string, AttendanceStatus | null>
