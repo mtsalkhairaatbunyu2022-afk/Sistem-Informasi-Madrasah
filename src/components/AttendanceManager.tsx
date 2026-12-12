@@ -104,8 +104,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   // Filters (khusus siswa Kelas IX)
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Rekap Absensi Siswa states
-  const [recapScope, setRecapScope] = useState<'all' | 'month'>('all');
+
   const [recapMonth, setRecapMonth] = useState<number>(() => new Date().getMonth());
   const [recapYear, setRecapYear] = useState<number>(() => new Date().getFullYear());
   const [editingRecapStudent, setEditingRecapStudent] = useState<Student | null>(null);
@@ -222,11 +221,8 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   };
 
   const recapMonthPrefix = `${recapYear}-${String(recapMonth + 1).padStart(2, '0')}`;
-  const activeMonthFilter = recapScope === 'month' ? recapMonthPrefix : undefined;
-  const activeScopeLabel =
-    recapScope === 'month'
-      ? `${BULAN_INDONESIA[recapMonth]} ${recapYear}`
-      : 'Semua Tanggal';
+  const activeMonthFilter = recapMonthPrefix;
+  const activeScopeLabel = `${BULAN_INDONESIA[recapMonth]} ${recapYear}`;
 
   const handleSaveRecapCorrection = async (
     studentId: string,
@@ -256,11 +252,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
   };
 
   const handleDownloadRecap = async () => {
-    const parts: string[] = ['Kelas_IX'];
-    if (recapScope === 'month') {
-      parts.push(`${BULAN_INDONESIA[recapMonth]}_${recapYear}`);
-    }
-
+    const parts: string[] = ['Kelas_IX', `${BULAN_INDONESIA[recapMonth]}_${recapYear}`];
     await exportAttendanceRecapToExcel(classIXStudents, attendanceMap, {
       monthPrefix: activeMonthFilter,
       fileSuffix: parts.join('_'),
@@ -683,205 +675,182 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
 
       {/* SUB MENU 2: REKAP ABSENSI SISWA */}
       {subTab === 'rekap' && (
-        <div className="space-y-6">
-          {/* Recap Controls */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa · Kelas IX</h2>
-                <p className="text-sm text-slate-500 mt-0.5">
-                  Ringkasan jumlah kehadiran siswa Kelas IX (H, I, S, A) dari data absensi yang telah disimpan.
-                </p>
-              </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 items-start">
+          {/* Left Column: Mini Calendar + Guide */}
+          <div className="space-y-4">
+            <MiniCalendar
+              selectedDate={selectedDate}
+              onSelectDate={(dateStr) => {
+                setSelectedDate(dateStr);
+                setSubTab('input');
+              }}
+              recordedDates={recordedDates}
+              onViewMonthChange={(y, m) => {
+                setRecapYear(y);
+                setRecapMonth(m);
+              }}
+            />
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex p-1 bg-slate-100 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setRecapScope('all')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                      recapScope === 'all'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Semua Tanggal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRecapScope('month')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                      recapScope === 'month'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Per Bulan
-                  </button>
-                </div>
-
-                {recapScope === 'month' && (
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={recapMonth}
-                      onChange={(e) => setRecapMonth(Number(e.target.value))}
-                      className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:ring-2 focus:ring-emerald-500"
-                    >
-                      {BULAN_INDONESIA.map((bulan, idx) => (
-                        <option key={bulan} value={idx}>{bulan}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={recapYear}
-                      onChange={(e) => setRecapYear(Number(e.target.value))}
-                      className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-white text-slate-700 focus:ring-2 focus:ring-emerald-500 tabular-nums"
-                    >
-                      {availableYears.map(year => (
-                        <option key={year} value={year}>{year}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={classIXStudents.length === 0}
-                  onClick={handleDownloadRecap}
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-50"
-                >
-                  <FileSpreadsheet size={16} />
-                  <span>Unduh Rekap Excel</span>
-                </button>
-
-                {recordedDatesSorted.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openDeleteDayModal()}
-                    className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Trash2 size={15} />
-                    <span>Hapus Absensi Per Hari</span>
-                  </button>
-                )}
-              </div>
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-900 space-y-1.5">
+              <p className="font-bold text-emerald-950">Panduan Kalender Absen:</p>
+              <p className="leading-relaxed">
+                Klik tanggal mana saja pada kalender di atas untuk langsung beralih ke menu <strong>Input Absensi</strong> guna melihat atau mengoreksi pengisian absen pada tanggal tersebut.
+              </p>
             </div>
           </div>
 
-          {/* Recap Table */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            {classIXStudents.length > 0 && (
-              <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-                <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 w-fit">
-                  Khusus Kelas IX ({classIXStudents.length} siswa)
-                </span>
-
-                <div className="relative w-full md:w-72">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari nama atau nomor siswa..."
-                    className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+          {/* Right Column: Recap Controls & Table */}
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa · Kelas IX</h2>
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    Ringkasan kehadiran bulan <strong>{BULAN_INDONESIA[recapMonth]} {recapYear}</strong> (H, I, S, A).
+                  </p>
                 </div>
-              </div>
-            )}
 
-            {classIXStudents.length === 0 ? (
-              <div className="p-12 text-center">
-                <div className="flex justify-center mb-3 text-slate-300">
-                  <Users size={48} />
-                </div>
-                <h3 className="text-base font-semibold text-slate-700">
-                  Data siswa Kelas IX belum tersedia
-                </h3>
-                <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Menu absensi ini khusus untuk siswa <strong>Kelas IX</strong>. Silakan tambahkan atau unggah data siswa Kelas IX terlebih dahulu melalui menu <strong>Data Siswa</strong>.
-                </p>
-                {onOpenStudentsMenu && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={onOpenStudentsMenu}
-                    className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                    disabled={classIXStudents.length === 0}
+                    onClick={handleDownloadRecap}
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-50"
                   >
-                    <UserPlus size={16} />
-                    <span>Buka Menu Data Siswa</span>
+                    <FileSpreadsheet size={16} />
+                    <span>Unduh Rekap Excel</span>
                   </button>
-                )}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-20">NOMOR</th>
-                      <th className="py-3 px-4 font-semibold border-r border-slate-200">NAMA</th>
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-24">KELAS</th>
-                      <th className="py-3 px-4 font-bold text-center text-emerald-700 border-r border-slate-200 w-20">H</th>
-                      <th className="py-3 px-4 font-bold text-center text-blue-700 border-r border-slate-200 w-20">I</th>
-                      <th className="py-3 px-4 font-bold text-center text-amber-700 border-r border-slate-200 w-20">S</th>
-                      <th className="py-3 px-4 font-bold text-center text-red-700 border-r border-slate-200 w-20">A</th>
-                      <th className="py-3 px-4 font-semibold text-center w-28">AKSI</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredStudents.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="p-8 text-center text-slate-500">
-                          Tidak ada siswa yang sesuai dengan filter atau pencarian.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredStudents.map(student => {
-                        const totals = computeStudentAttendanceCounts(
-                          student.id,
-                          attendanceMap,
-                          activeMonthFilter
-                        );
 
-                        return (
-                          <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-2.5 px-4 text-center font-medium text-slate-600 tabular-nums border-r border-slate-100">
-                              {student.nomor}
-                            </td>
-                            <td className="py-2.5 px-4 font-medium text-slate-800 border-r border-slate-100">
-                              {student.nama}
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-semibold text-slate-600 border-r border-slate-100">
-                              {student.kelas}
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-bold text-emerald-700 tabular-nums border-r border-slate-100">
-                              {totals.H}
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-bold text-blue-700 tabular-nums border-r border-slate-100">
-                              {totals.I}
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-bold text-amber-700 tabular-nums border-r border-slate-100">
-                              {totals.S}
-                            </td>
-                            <td className="py-2.5 px-4 text-center font-bold text-red-700 tabular-nums border-r border-slate-100">
-                              {totals.A}
-                            </td>
-                            <td className="py-2 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => setEditingRecapStudent(student)}
-                                className="px-2.5 py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                                title={`Perbaiki absensi ${student.nama}`}
-                              >
-                                <Pencil size={13} />
-                                <span>Perbaiki</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                  {recordedDatesSorted.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openDeleteDayModal()}
+                      className="px-3.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 size={15} />
+                      <span>Hapus Absensi Per Hari</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
+
+            {/* Recap Table */}
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              {classIXStudents.length > 0 && (
+                <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 w-fit">
+                    Khusus Kelas IX ({classIXStudents.length} siswa)
+                  </span>
+
+                  <div className="relative w-full md:w-72">
+                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari nama atau nomor siswa..."
+                      className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {classIXStudents.length === 0 ? (
+                <div className="p-12 text-center">
+                  <div className="flex justify-center mb-3 text-slate-300">
+                    <Users size={48} />
+                  </div>
+                  <h3 className="text-base font-semibold text-slate-700">
+                    Data siswa Kelas IX belum tersedia
+                  </h3>
+                  <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+                    Menu absensi ini khusus untuk siswa <strong>Kelas IX</strong>. Silakan tambahkan atau unggah data siswa Kelas IX terlebih dahulu melalui menu <strong>Data Siswa</strong>.
+                  </p>
+                  {onOpenStudentsMenu && (
+                    <button
+                      type="button"
+                      onClick={onOpenStudentsMenu}
+                      className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                    >
+                      <UserPlus size={16} />
+                      <span>Buka Menu Data Siswa</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
+                        <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-20">NOMOR</th>
+                        <th className="py-3 px-4 font-semibold border-r border-slate-200">NAMA</th>
+                        <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-24">KELAS</th>
+                        <th className="py-3 px-4 font-bold text-center text-emerald-700 border-r border-slate-200 w-20">H</th>
+                        <th className="py-3 px-4 font-bold text-center text-blue-700 border-r border-slate-200 w-20">I</th>
+                        <th className="py-3 px-4 font-bold text-center text-amber-700 border-r border-slate-200 w-20">S</th>
+                        <th className="py-3 px-4 font-bold text-center text-red-700 border-r border-slate-200 w-20">A</th>
+                        <th className="py-3 px-4 font-semibold text-center w-28">AKSI</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="p-8 text-center text-slate-500">
+                            Tidak ada siswa yang sesuai dengan filter atau pencarian.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredStudents.map(student => {
+                          const totals = computeStudentAttendanceCounts(
+                            student.id,
+                            attendanceMap,
+                            activeMonthFilter
+                          );
+
+                          return (
+                            <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
+                              <td className="py-2.5 px-4 text-center font-medium text-slate-600 tabular-nums border-r border-slate-100">
+                                {student.nomor}
+                              </td>
+                              <td className="py-2.5 px-4 font-medium text-slate-800 border-r border-slate-100">
+                                {student.nama}
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-semibold text-slate-600 border-r border-slate-100">
+                                {student.kelas}
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-bold text-emerald-700 tabular-nums border-r border-slate-100">
+                                {totals.H}
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-bold text-blue-700 tabular-nums border-r border-slate-100">
+                                {totals.I}
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-bold text-amber-700 tabular-nums border-r border-slate-100">
+                                {totals.S}
+                              </td>
+                              <td className="py-2.5 px-4 text-center font-bold text-red-700 tabular-nums border-r border-slate-100">
+                                {totals.A}
+                              </td>
+                              <td className="py-2 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingRecapStudent(student)}
+                                  className="px-2.5 py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                                  title={`Perbaiki absensi ${student.nama}`}
+                                >
+                                  <Pencil size={13} />
+                                  <span>Perbaiki</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
