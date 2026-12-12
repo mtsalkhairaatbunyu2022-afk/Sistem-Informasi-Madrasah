@@ -374,10 +374,10 @@ export default function WelcomeScreen({ onEnter, onEnterOffline }: Props) {
                     <WifiOff size={18} className="text-amber-700 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <p className="text-xs sm:text-sm font-bold text-amber-950">
-                        Perangkat Sedang Offline
+                        Mode Offline Siap Digunakan
                       </p>
                       <p className="text-[11px] sm:text-xs text-amber-900 leading-relaxed">
-                        Anda tetap bisa membuka aplikasi, melihat/menginput data inventaris, dan mengisi absensi siswa menggunakan penyimpanan lokal perangkat. Data dapat disinkronkan ke Cloud saat internet kembali aktif.
+                        Aplikasi dapat langsung dibuka penuh tanpa internet menggunakan penyimpanan perangkat. Data dapat disinkronkan ke Cloud kapan saja saat online.
                       </p>
                     </div>
                   </div>
@@ -393,7 +393,7 @@ export default function WelcomeScreen({ onEnter, onEnterOffline }: Props) {
                 </div>
               )}
 
-              {!authReady ? (
+              {!authReady && isOnline ? (
                 <div className="w-full py-3 px-6 rounded-xl bg-green-950/50 text-green-200 text-sm font-semibold border border-green-700/40">
                   Memeriksa sesi login...
                 </div>
@@ -873,6 +873,17 @@ export default function WelcomeScreen({ onEnter, onEnterOffline }: Props) {
               )}
 
               <div className="pt-1 space-y-2.5">
+                {!(user && user.emailVerified) && isOnline && (
+                  <button
+                    type="button"
+                    onClick={onEnterOffline}
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-100 text-xs sm:text-sm font-bold border border-emerald-500/40 transition-all flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <WifiOff size={15} className="text-amber-300" />
+                    <span>Masuk Tanpa Login (Mode Offline)</span>
+                  </button>
+                )}
+
                 <PWAInstallButton variant="welcome" />
 
                 {updateAvailable ? (

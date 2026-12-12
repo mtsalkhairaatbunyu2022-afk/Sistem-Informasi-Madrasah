@@ -160,6 +160,7 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/version\.json/],
           cleanupOutdatedCaches: true,
+          clientsClaim: true,
           runtimeCaching: [
             {
               urlPattern: /\/version\.json(\?.*)?$/i,
