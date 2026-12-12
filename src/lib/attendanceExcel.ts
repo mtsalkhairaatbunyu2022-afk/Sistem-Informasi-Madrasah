@@ -51,6 +51,90 @@ export function inferKelasFromSheetName(sheetName: string): string | null {
   return null;
 }
 
+export function getClassSortRank(kelas: string): number {
+  const base = getBaseGrade(kelas);
+  if (base === 'VII') return 1;
+  if (base === 'VIII') return 2;
+  if (base === 'IX') return 3;
+  return 4;
+}
+
+export function compareStudentsByClassAndNomor(a: Student, b: Student): number {
+  const kelasA = normalizeKelas(a.kelas);
+  const kelasB = normalizeKelas(b.kelas);
+
+  const rankDiff = getClassSortRank(kelasA) - getClassSortRank(kelasB);
+  if (rankDiff !== 0) return rankDiff;
+
+  const kelasDiff = kelasA.localeCompare(kelasB, 'id', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  if (kelasDiff !== 0) return kelasDiff;
+
+  const nomorDiff = (a.nomor || 0) - (b.nomor || 0);
+  if (nomorDiff !== 0) return nomorDiff;
+
+  return a.nama.localeCompare(b.nama, 'id', { sensitivity: 'base' });
+}
+
+export function sortStudentsByClassAndNomor(students: Student[]): Student[] {
+  return [...students].sort(compareStudentsByClassAndNomor);
+}
+
+export function getNextNomorForKelas(students: Student[], kelas: string): number {
+  const targetKelas = normalizeKelas(kelas);
+  let maxNomor = 0;
+  for (const s of students) {
+    if (normalizeKelas(s.kelas) === targetKelas && s.nomor > maxNomor) {
+      maxNomor = s.nomor;
+    }
+  }
+  return maxNomor + 1;
+}
+
+/**
+ * Ensures every class's student numbering starts at 1 (never continuing from another class).
+ * Only renumbers classes whose minimum nomor is > 1.
+ */
+export function normalizeClassStartNumbers(students: Student[]): {
+  normalized: Student[];
+  changed: Student[];
+} {
+  const sorted = sortStudentsByClassAndNomor(students);
+  const byKelas = new Map<string, Student[]>();
+
+  for (const student of sorted) {
+    const k = normalizeKelas(student.kelas);
+    const list = byKelas.get(k);
+    if (list) list.push(student);
+    else byKelas.set(k, [student]);
+  }
+
+  const renumberedById = new Map<string, Student>();
+  const changed: Student[] = [];
+
+  for (const [, classStudents] of byKelas) {
+    const minNomor = classStudents.reduce(
+      (min, s) => (s.nomor < min ? s.nomor : min),
+      Infinity
+    );
+    if (minNomor > 1) {
+      classStudents.forEach((student, idx) => {
+        const nextNomor = idx + 1;
+        if (student.nomor !== nextNomor) {
+          const updated = { ...student, nomor: nextNomor };
+          renumberedById.set(student.id, updated);
+          changed.push(updated);
+        }
+      });
+    }
+  }
+
+  const normalized = sorted.map((s) => renumberedById.get(s.id) || s);
+  return { normalized, changed };
+}
+
 export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
@@ -129,7 +213,7 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
     }
 
     const startIdx = headerRowIdx !== -1 ? headerRowIdx + 1 : 0;
-    let autoNomor = 1;
+    const autoNomorByKelas: Record<string, number> = {};
 
     for (let i = startIdx; i < rows.length; i++) {
       const row = rows[i];
@@ -148,16 +232,19 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
         continue;
       }
 
-      const rawNomor = nomorCol !== -1 ? Number(String(row[nomorCol] ?? '').trim()) : NaN;
-      const nomor =
-        !isNaN(rawNomor) && rawNomor > 0
-          ? Math.min(Math.floor(rawNomor), 100000)
-          : autoNomor;
-
       const rawKelasCell = kelasCol !== -1 ? String(row[kelasCol] ?? '').trim() : '';
       const resolvedKelas = rawKelasCell
         ? normalizeKelas(rawKelasCell)
         : sheetKelas || 'VII';
+
+      const nextClassAutoNomor = (autoNomorByKelas[resolvedKelas] || 0) + 1;
+      autoNomorByKelas[resolvedKelas] = nextClassAutoNomor;
+
+      const rawNomor = nomorCol !== -1 ? Number(String(row[nomorCol] ?? '').trim()) : NaN;
+      const nomor =
+        !isNaN(rawNomor) && rawNomor > 0
+          ? Math.min(Math.floor(rawNomor), 100000)
+          : nextClassAutoNomor;
 
       allStudents.push({
         id: crypto.randomUUID(),
@@ -165,7 +252,6 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
         nama: rawNama,
         kelas: resolvedKelas.slice(0, 20),
       });
-      autoNomor++;
     }
   }
 
@@ -175,7 +261,7 @@ export async function parseStudentsFromExcel(file: File): Promise<Student[]> {
     );
   }
 
-  return allStudents;
+  return normalizeClassStartNumbers(allStudents).normalized;
 }
 
 export async function downloadStudentTemplateExcel(): Promise<void> {
@@ -205,8 +291,10 @@ export async function downloadStudentTemplateExcel(): Promise<void> {
 
   const sampleRows = [
     { nomor: 1, nama: 'Ahmad Fauzi', kelas: 'VII' },
-    { nomor: 2, nama: 'Siti Aisyah', kelas: 'VIII' },
-    { nomor: 3, nama: 'Muhammad Rizky', kelas: 'IX' },
+    { nomor: 2, nama: 'Nurul Hidayah', kelas: 'VII' },
+    { nomor: 1, nama: 'Siti Aisyah', kelas: 'VIII' },
+    { nomor: 2, nama: 'Budi Santoso', kelas: 'VIII' },
+    { nomor: 1, nama: 'Muhammad Rizky', kelas: 'IX' },
   ];
 
   sampleRows.forEach(item => {
@@ -325,7 +413,7 @@ export async function exportAttendanceRecapToExcel(
     cell.border = thinBlackBorder;
   });
 
-  students.forEach(student => {
+  sortStudentsByClassAndNomor(students).forEach(student => {
     const counts = computeStudentAttendanceCounts(
       student.id,
       attendanceMap,
@@ -415,7 +503,7 @@ export async function exportAttendanceSemesterRecapToExcel(
     cell.border = thinBlackBorder;
   });
 
-  students.forEach(student => {
+  sortStudentsByClassAndNomor(students).forEach(student => {
     const counts = computeStudentAttendanceCounts(
       student.id,
       attendanceMap,

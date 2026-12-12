@@ -4,8 +4,10 @@ import { Student } from '../types';
 import {
   downloadStudentTemplateExcel,
   getBaseGrade,
+  getNextNomorForKelas,
   normalizeKelas,
   parseStudentsFromExcel,
+  sortStudentsByClassAndNomor,
 } from '../lib/attendanceExcel';
 
 interface Props {
@@ -35,6 +37,7 @@ export default function StudentDataManager({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [nomorInput, setNomorInput] = useState('');
+  const [isNomorManuallyEdited, setIsNomorManuallyEdited] = useState(false);
   const [namaInput, setNamaInput] = useState('');
   const [kelasInput, setKelasInput] = useState('VII');
 
@@ -50,23 +53,38 @@ export default function StudentDataManager({
     setIsImporting(true);
     try {
       const parsed = await parseStudentsFromExcel(file);
-      const seenKeys = new Set(
-        students.map(
-          (s) => `${s.nomor}::${s.nama.trim().toLowerCase()}::${s.kelas.trim().toUpperCase()}`
-        )
-      );
+      const existingCounts = new Map<string, number>();
+      for (const s of students) {
+        const key = `${s.nama.trim().toLowerCase()}::${normalizeKelas(s.kelas)}`;
+        existingCounts.set(key, (existingCounts.get(key) || 0) + 1);
+      }
 
+      const batchSeenCounts = new Map<string, number>();
+      const nextNomorByKelas: Record<string, number> = {};
       const newStudents: Student[] = [];
       let skippedCount = 0;
 
       for (const item of parsed) {
-        const key = `${item.nomor}::${item.nama.trim().toLowerCase()}::${item.kelas.trim().toUpperCase()}`;
-        if (seenKeys.has(key)) {
+        const normalizedKelas = normalizeKelas(item.kelas);
+        const key = `${item.nama.trim().toLowerCase()}::${normalizedKelas}`;
+        const seenCount = (batchSeenCounts.get(key) || 0) + 1;
+        batchSeenCounts.set(key, seenCount);
+
+        if (seenCount <= (existingCounts.get(key) || 0)) {
           skippedCount++;
-        } else {
-          seenKeys.add(key);
-          newStudents.push(item);
+          continue;
         }
+
+        if (nextNomorByKelas[normalizedKelas] === undefined) {
+          nextNomorByKelas[normalizedKelas] = getNextNomorForKelas(students, normalizedKelas) - 1;
+        }
+        nextNomorByKelas[normalizedKelas] += 1;
+
+        newStudents.push({
+          ...item,
+          kelas: normalizedKelas,
+          nomor: nextNomorByKelas[normalizedKelas],
+        });
       }
 
       if (newStudents.length > 0) {
@@ -81,7 +99,7 @@ export default function StudentDataManager({
       } else if (newStudents.length > 0) {
         setFeedback({
           type: 'success',
-          message: `Berhasil menambahkan ${newStudents.length} siswa baru ke daftar. Data siswa sebelumnya tetap utuh dan tidak terhapus.`,
+          message: `Berhasil menambahkan ${newStudents.length} siswa baru ke daftar. Setiap kelas dimulai dari nomor urut 1.`,
         });
       } else {
         setFeedback({
@@ -103,11 +121,13 @@ export default function StudentDataManager({
   };
 
   const openAddForm = () => {
-    const nextNomor = students.length > 0 ? Math.max(...students.map(s => s.nomor)) + 1 : 1;
+    const initialKelas = classFilter !== 'ALL' ? classFilter : 'VII';
+    const nextNomor = getNextNomorForKelas(students, initialKelas);
     setEditingStudent(null);
+    setKelasInput(initialKelas);
     setNomorInput(String(nextNomor));
+    setIsNomorManuallyEdited(false);
     setNamaInput('');
-    setKelasInput('VII');
     setIsFormOpen(true);
     setFeedback(null);
   };
@@ -115,6 +135,7 @@ export default function StudentDataManager({
   const openEditForm = (student: Student) => {
     setEditingStudent(student);
     setNomorInput(String(student.nomor));
+    setIsNomorManuallyEdited(true);
     setNamaInput(student.nama);
     setKelasInput(student.kelas);
     setIsFormOpen(true);
@@ -131,7 +152,10 @@ export default function StudentDataManager({
     }
 
     const normalizedKelas = normalizeKelas(kelasInput);
-    const nomor = !isNaN(parsedNomor) && parsedNomor > 0 ? parsedNomor : 1;
+    const nomor =
+      !isNaN(parsedNomor) && parsedNomor > 0
+        ? parsedNomor
+        : getNextNomorForKelas(students, normalizedKelas);
 
     if (editingStudent) {
       await onUpdateStudent({
@@ -155,15 +179,17 @@ export default function StudentDataManager({
     setEditingStudent(null);
   };
 
-  const filteredStudents = students.filter(student => {
-    const matchesClass = classFilter === 'ALL' ? true : getBaseGrade(student.kelas) === classFilter;
-    const matchesSearch = searchQuery
-      ? student.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        String(student.nomor).includes(searchQuery) ||
-        student.kelas.toLowerCase().includes(searchQuery.toLowerCase())
-      : true;
-    return matchesClass && matchesSearch;
-  });
+  const filteredStudents = sortStudentsByClassAndNomor(
+    students.filter(student => {
+      const matchesClass = classFilter === 'ALL' ? true : getBaseGrade(student.kelas) === classFilter;
+      const matchesSearch = searchQuery
+        ? student.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          String(student.nomor).includes(searchQuery) ||
+          student.kelas.toLowerCase().includes(searchQuery.toLowerCase())
+        : true;
+      return matchesClass && matchesSearch;
+    })
+  );
 
   return (
     <div className="space-y-6">
@@ -382,13 +408,37 @@ export default function StudentDataManager({
             </div>
             <form onSubmit={handleManualSubmit} className="space-y-4">
               <div className="space-y-1.5">
+                <label className="block text-sm font-medium text-slate-700">KELAS *</label>
+                <select
+                  value={kelasInput}
+                  onChange={(e) => {
+                    const nextKelas = e.target.value;
+                    setKelasInput(nextKelas);
+                    if (!editingStudent && !isNomorManuallyEdited) {
+                      setNomorInput(String(getNextNomorForKelas(students, nextKelas)));
+                    }
+                  }}
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                >
+                  <option value="VII">VII (7)</option>
+                  <option value="VIII">VIII (8)</option>
+                  <option value="IX">IX (9)</option>
+                  {!['VII', 'VIII', 'IX'].includes(kelasInput) && (
+                    <option value={kelasInput}>{kelasInput}</option>
+                  )}
+                </select>
+              </div>
+              <div className="space-y-1.5">
                 <label className="block text-sm font-medium text-slate-700">NOMOR *</label>
                 <input
                   required
                   type="number"
                   min="1"
                   value={nomorInput}
-                  onChange={(e) => setNomorInput(e.target.value)}
+                  onChange={(e) => {
+                    setNomorInput(e.target.value);
+                    setIsNomorManuallyEdited(true);
+                  }}
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   placeholder="Mis: 1"
                 />
@@ -403,21 +453,6 @@ export default function StudentDataManager({
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   placeholder="Nama lengkap siswa"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-slate-700">KELAS *</label>
-                <select
-                  value={kelasInput}
-                  onChange={(e) => setKelasInput(e.target.value)}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                >
-                  <option value="VII">VII (7)</option>
-                  <option value="VIII">VIII (8)</option>
-                  <option value="IX">IX (9)</option>
-                  {!['VII', 'VIII', 'IX'].includes(kelasInput) && (
-                    <option value={kelasInput}>{kelasInput}</option>
-                  )}
-                </select>
               </div>
               <div className="pt-2 flex justify-end gap-2">
                 <button

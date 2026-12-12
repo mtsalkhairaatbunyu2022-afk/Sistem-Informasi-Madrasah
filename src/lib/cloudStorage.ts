@@ -44,6 +44,7 @@ import {
   saveStudents,
   setLastCloudUid,
 } from './storage';
+import { sortStudentsByClassAndNomor } from './attendanceExcel';
 
 async function getDocSafe(docRef: DocumentReference): Promise<DocumentSnapshot | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -302,10 +303,10 @@ export function subscribeCloudStudents(
           kelas: String(d.kelas || 'VII'),
         };
       });
-      items.sort((a, b) => a.nomor - b.nomor);
+      const sortedItems = sortStudentsByClassAndNomor(items);
 
       const isOfflineEmptyCache =
-        items.length === 0 &&
+        sortedItems.length === 0 &&
         snapshot.metadata.fromCache &&
         typeof navigator !== 'undefined' &&
         !navigator.onLine &&
@@ -319,11 +320,11 @@ export function subscribeCloudStudents(
         return;
       }
 
-      onData(items);
+      onData(sortedItems);
 
-      if ((!snapshot.metadata.fromCache || items.length > 0) && !hasPendingOfflineSync()) {
+      if ((!snapshot.metadata.fromCache || sortedItems.length > 0) && !hasPendingOfflineSync()) {
         setLastCloudUid(uid);
-        void saveStudents(items);
+        void saveStudents(sortedItems);
       }
     },
     (error) => {
@@ -557,6 +558,42 @@ export async function deleteCloudStudent(uid: string, studentId: string): Promis
     await deleteDoc(doc(db, 'users', uid, 'students', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function updateCloudStudentNumbersBatch(
+  uid: string,
+  studentsToUpdate: Student[]
+): Promise<void> {
+  if (studentsToUpdate.length === 0) return;
+  const colPath = `users/${uid}/students`;
+
+  try {
+    let currentBatch = writeBatch(db);
+    let opCount = 0;
+    const batches = [currentBatch];
+
+    for (const student of studentsToUpdate) {
+      if (opCount >= 400) {
+        currentBatch = writeBatch(db);
+        batches.push(currentBatch);
+        opCount = 0;
+      }
+      const id = sanitizeId(student.id);
+      const ref = doc(db, 'users', uid, 'students', id);
+      const mutable = buildStudentMutableFields(student);
+      currentBatch.update(ref, {
+        nomor: mutable.nomor,
+        updatedAt: serverTimestamp(),
+      });
+      opCount++;
+    }
+
+    for (const b of batches) {
+      await b.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, colPath);
   }
 }
 

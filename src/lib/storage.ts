@@ -7,6 +7,10 @@ import {
   Student,
   SubjectAssessment,
 } from '../types';
+import {
+  normalizeClassStartNumbers,
+  sortStudentsByClassAndNomor,
+} from './attendanceExcel';
 
 const STORE_KEY = 'inventaris_madrasah_assets';
 const STUDENTS_STORE_KEY = 'inventaris_madrasah_students';
@@ -85,12 +89,17 @@ export async function deleteAsset(id: string): Promise<void> {
 // --- Student Storage ---
 export async function getStudents(): Promise<Student[]> {
   const students = await get<Student[]>(STUDENTS_STORE_KEY);
-  return (students || []).sort((a, b) => a.nomor - b.nomor);
+  const { normalized, changed } = normalizeClassStartNumbers(students || []);
+  if (changed.length > 0) {
+    await set(STUDENTS_STORE_KEY, normalized);
+  }
+  return normalized;
 }
 
 export async function saveStudents(students: Student[]): Promise<void> {
-  const sorted = [...students].sort((a, b) => a.nomor - b.nomor);
-  await set(STUDENTS_STORE_KEY, sorted);
+  const sorted = sortStudentsByClassAndNomor(students);
+  const { normalized } = normalizeClassStartNumbers(sorted);
+  await set(STUDENTS_STORE_KEY, normalized);
 }
 
 export async function addStudent(student: Student): Promise<void> {

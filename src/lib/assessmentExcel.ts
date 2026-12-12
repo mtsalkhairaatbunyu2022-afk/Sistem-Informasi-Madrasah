@@ -1,6 +1,7 @@
 import * as ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { PH_COLUMNS, Student, SubjectAssessment } from '../types';
+import { sortStudentsByClassAndNomor } from './attendanceExcel';
 
 export async function exportAssessmentRecapToExcel(
   subject: SubjectAssessment,
@@ -40,7 +41,7 @@ export async function exportAssessmentRecapToExcel(
     cell.border = thinBlackBorder;
   });
 
-  students.forEach((student) => {
+  sortStudentsByClassAndNomor(students).forEach((student) => {
     const studentScores = subject.scores?.[student.id] || {};
     const rowValues: Record<string, string | number> = {
       nomor: student.nomor,

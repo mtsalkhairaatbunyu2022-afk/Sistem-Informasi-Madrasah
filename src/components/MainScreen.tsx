@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   PackageSearch,
   PlusSquare,
@@ -30,6 +30,7 @@ import PWAInstallButton from './PWAInstallButton';
 import { Asset, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
+import { normalizeClassStartNumbers } from '../lib/attendanceExcel';
 import {
   addStudent,
   appendLocalStudents,
@@ -60,6 +61,7 @@ import {
   subscribeCloudAssets,
   subscribeCloudStudents,
   updateCloudStudent,
+  updateCloudStudentNumbersBatch,
 } from '../lib/cloudStorage';
 
 interface Props {
@@ -116,6 +118,8 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     void loadLocalAssets();
   }, [loadLocalAssets]);
 
+  const isNormalizingCloudNumbersRef = useRef(false);
+
   // Subscribe to cloud assets & students when signed in & verified
   useEffect(() => {
     if (!authReady) return;
@@ -130,7 +134,14 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       setAssets(cloudAssets);
     });
     const unsubscribeStudents = subscribeCloudStudents(user.uid, (cloudStudents) => {
-      setStudents(cloudStudents);
+      const { normalized, changed } = normalizeClassStartNumbers(cloudStudents);
+      setStudents(normalized);
+      if (changed.length > 0 && !isNormalizingCloudNumbersRef.current) {
+        isNormalizingCloudNumbersRef.current = true;
+        void updateCloudStudentNumbersBatch(user.uid, changed).finally(() => {
+          isNormalizingCloudNumbersRef.current = false;
+        });
+      }
     });
 
     const migratedFlagKey = `sim_migrated_${user.uid}`;
@@ -230,14 +241,16 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-gradient-to-b from-green-50 via-slate-50 to-slate-50">
-      {/* Running Text tepat di atas logo aplikasi pada dashboard */}
-      <div className="bg-gradient-to-r from-green-900 via-emerald-800 to-green-900 text-white py-4 shadow-md border-b border-green-700/80 overflow-hidden relative flex items-center select-none cursor-default">
-        <div className="animate-marquee-single font-black text-[30px] tracking-widest">
-          <span className="text-slate-50 drop-shadow-md">MTs Al-Khairaat Bunyu</span>
+      <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-20">
+        {/* Running Text selalu aktif dan menempel di bagian atas halaman kerja */}
+        <div className="w-full bg-gradient-to-br from-white/95 via-emerald-100/90 to-emerald-500/80 text-green-950 py-2 sm:py-2.5 border-b border-emerald-500/40 shadow-sm overflow-hidden relative flex items-center select-none cursor-default">
+          <div className="animate-marquee-single font-black text-xl sm:text-2xl lg:text-[28px] tracking-widest leading-none">
+            <span className="text-green-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]">
+              MTs Al-Khairaat Bunyu
+            </span>
+          </div>
         </div>
-      </div>
 
-      <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-10">
         <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 grid grid-cols-[auto_1fr_auto] items-center gap-3 sm:gap-5">
           <div className="logo-3d-stage flex items-center justify-start">
             <KemenagLogo size="sm" />

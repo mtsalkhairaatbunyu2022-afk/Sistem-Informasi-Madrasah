@@ -11,8 +11,9 @@
 
 .animate-marquee-single {
   display: inline-block;
+  flex-shrink: 0;
   white-space: nowrap;
-  animation: marquee-single 20s linear infinite;
+  animation: marquee-single 16s linear infinite;
   will-change: transform;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;

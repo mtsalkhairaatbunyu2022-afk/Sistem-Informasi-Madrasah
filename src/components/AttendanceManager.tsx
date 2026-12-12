@@ -274,27 +274,6 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
     { H: 0, I: 0, S: 0, A: 0 }
   );
 
-  // Recap aggregate metrics for Rekap Absensi Siswa
-  const recordedDatesInScope = Object.keys(attendanceMap).filter(date =>
-    activeMonthFilter ? date.startsWith(activeMonthFilter) : true
-  );
-
-  const recapTotalsAll = filteredStudents.reduce(
-    (acc, student) => {
-      const counts = computeStudentAttendanceCounts(
-        student.id,
-        attendanceMap,
-        activeMonthFilter
-      );
-      acc.H += counts.H;
-      acc.I += counts.I;
-      acc.S += counts.S;
-      acc.A += counts.A;
-      return acc;
-    },
-    { H: 0, I: 0, S: 0, A: 0 }
-  );
-
   const availableYears = Array.from(
     new Set([
       new Date().getFullYear(),
@@ -309,26 +288,6 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
       ? `Juli – Desember ${academicStartYear}`
       : `Januari – Juni ${academicStartYear + 1}`;
   const semesterScopeLabel = `Semester ${semesterType === 'ganjil' ? 'Ganjil' : 'Genap'} ${academicStartYear}/${academicStartYear + 1} (${semesterPeriodLabel})`;
-
-  const recordedDatesInSemester = Object.keys(attendanceMap).filter((date) =>
-    matchesMonthFilter(date, semesterMonthPrefixes)
-  );
-
-  const semesterTotalsAll = filteredStudents.reduce(
-    (acc, student) => {
-      const counts = computeStudentAttendanceCounts(
-        student.id,
-        attendanceMap,
-        semesterMonthPrefixes
-      );
-      acc.H += counts.H;
-      acc.I += counts.I;
-      acc.S += counts.S;
-      acc.A += counts.A;
-      return acc;
-    },
-    { H: 0, I: 0, S: 0, A: 0 }
-  );
 
   const currentAcademic = getCurrentAcademicContext().academicStartYear;
   const availableAcademicStartYears = [currentAcademic, currentAcademic + 1];
@@ -674,8 +633,8 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
       {/* SUB MENU 2: REKAP ABSENSI SISWA */}
       {subTab === 'rekap' && (
         <div className="space-y-6">
-          {/* Recap Controls & Summary Strip */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+          {/* Recap Controls */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa</h2>
@@ -742,34 +701,6 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                   <FileSpreadsheet size={16} />
                   <span>Unduh Rekap Excel</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Summary KPI Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-4 border-t border-slate-100">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-xs text-slate-500 block">Jumlah Siswa</span>
-                <span className="text-lg font-bold text-slate-800 tabular-nums">{filteredStudents.length}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-xs text-slate-500 block">Hari Tercatat</span>
-                <span className="text-lg font-bold text-slate-800 tabular-nums">{recordedDatesInScope.length}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
-                <span className="text-xs text-emerald-700 font-medium block">Total Hadir (H)</span>
-                <span className="text-lg font-bold text-emerald-800 tabular-nums">{recapTotalsAll.H}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200/80">
-                <span className="text-xs text-blue-700 font-medium block">Total Izin (I)</span>
-                <span className="text-lg font-bold text-blue-800 tabular-nums">{recapTotalsAll.I}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80">
-                <span className="text-xs text-amber-700 font-medium block">Total Sakit (S)</span>
-                <span className="text-lg font-bold text-amber-800 tabular-nums">{recapTotalsAll.S}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-red-50/70 border border-red-200/80">
-                <span className="text-xs text-red-700 font-medium block">Total Alfa (A)</span>
-                <span className="text-lg font-bold text-red-800 tabular-nums">{recapTotalsAll.A}</span>
               </div>
             </div>
           </div>
@@ -907,7 +838,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
       {/* SUB MENU 4: REKAP SEMESTER (GANJIL & GENAP) */}
       {subTab === 'semester' && (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+          <div className="bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-800">
@@ -970,34 +901,6 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                   <FileSpreadsheet size={16} />
                   <span>Unduh Rekap Semester</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Semester Summary KPI Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-4 border-t border-slate-100">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-xs text-slate-500 block">Jumlah Siswa</span>
-                <span className="text-lg font-bold text-slate-800 tabular-nums">{filteredStudents.length}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
-                <span className="text-xs text-slate-500 block">Hari Tercatat</span>
-                <span className="text-lg font-bold text-slate-800 tabular-nums">{recordedDatesInSemester.length}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200/80">
-                <span className="text-xs text-emerald-700 font-medium block">Total Hadir (H)</span>
-                <span className="text-lg font-bold text-emerald-800 tabular-nums">{semesterTotalsAll.H}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200/80">
-                <span className="text-xs text-blue-700 font-medium block">Total Izin (I)</span>
-                <span className="text-lg font-bold text-blue-800 tabular-nums">{semesterTotalsAll.I}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80">
-                <span className="text-xs text-amber-700 font-medium block">Total Sakit (S)</span>
-                <span className="text-lg font-bold text-amber-800 tabular-nums">{semesterTotalsAll.S}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-red-50/70 border border-red-200/80">
-                <span className="text-xs text-red-700 font-medium block">Total Alfa (A)</span>
-                <span className="text-lg font-bold text-red-800 tabular-nums">{semesterTotalsAll.A}</span>
               </div>
             </div>
           </div>
