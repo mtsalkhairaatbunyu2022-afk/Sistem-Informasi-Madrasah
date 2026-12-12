@@ -10,6 +10,7 @@ import {
   Search,
   Table2,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -19,7 +20,6 @@ import { useAuth } from '../context/AuthContext';
 import {
   deleteLocalAssessmentSubject,
   getAssessments,
-  getStudents,
   markPendingOfflineSync,
   saveLocalAssessmentPhScores,
   saveLocalAssessmentSubject,
@@ -29,14 +29,17 @@ import {
   saveCloudAssessmentPhScores,
   saveCloudAssessmentSubject,
   subscribeCloudAssessments,
-  subscribeCloudStudents,
 } from '../lib/cloudStorage';
 import { getBaseGrade } from '../lib/attendanceExcel';
 import { exportAssessmentRecapToExcel } from '../lib/assessmentExcel';
 
-export default function AssessmentManager() {
+interface Props {
+  students: Student[];
+  onOpenStudentsMenu?: () => void;
+}
+
+export default function AssessmentManager({ students, onOpenStudentsMenu }: Props) {
   const { user, authReady } = useAuth();
-  const [students, setStudents] = useState<Student[]>([]);
   const [subjects, setSubjects] = useState<SubjectAssessment[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
   const [subTab, setSubTab] = useState<'input' | 'rekap'>('input');
@@ -67,15 +70,11 @@ export default function AssessmentManager() {
   const [isToastPaused, setIsToastPaused] = useState(false);
 
   const loadLocalData = useCallback(async () => {
-    const [loadedStudents, loadedSubjects] = await Promise.all([
-      getStudents(),
-      getAssessments(),
-    ]);
-    setStudents(loadedStudents);
+    const loadedSubjects = await getAssessments();
     setSubjects(loadedSubjects);
   }, []);
 
-  // Preload local/mirrored data immediately so offline boot shows all subjects, scores & students
+  // Preload local/mirrored assessments immediately so offline boot shows all subjects & scores
   useEffect(() => {
     void loadLocalData();
   }, [loadLocalData]);
@@ -88,11 +87,9 @@ export default function AssessmentManager() {
       return;
     }
 
-    const unsubStudents = subscribeCloudStudents(user.uid, setStudents);
     const unsubAssessments = subscribeCloudAssessments(user.uid, setSubjects);
 
     return () => {
-      unsubStudents();
       unsubAssessments();
     };
   }, [authReady, user, loadLocalData]);
@@ -580,8 +577,18 @@ export default function AssessmentManager() {
               </h3>
               <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
                 Tambahkan atau unggah data siswa terlebih dahulu melalui menu{' '}
-                <strong>Absensi Siswa → Data Siswa</strong> agar daftar nama siswa muncul otomatis di sini.
+                <strong>Data Siswa</strong> agar daftar nama siswa muncul otomatis di sini.
               </p>
+              {onOpenStudentsMenu && (
+                <button
+                  type="button"
+                  onClick={onOpenStudentsMenu}
+                  className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                >
+                  <UserPlus size={16} />
+                  <span>Buka Menu Data Siswa</span>
+                </button>
+              )}
             </div>
           ) : subTab === 'input' ? (
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">

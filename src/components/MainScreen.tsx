@@ -17,35 +17,49 @@ import {
   X,
   RefreshCw,
   BookOpenCheck,
+  Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
 import AssessmentManager from './AssessmentManager';
+import StudentDataManager from './StudentDataManager';
 import { AlkhairaatLogo, KemenagLogo } from './MadrasahLogoPair';
 import PWAInstallButton from './PWAInstallButton';
-import { Asset } from '../types';
+import { Asset, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
 import {
+  addStudent,
+  appendLocalStudents,
   clearPendingOfflineSync,
   deleteAsset,
+  deleteStudent,
   getAssets,
   getLastCloudUid,
+  getStudents,
   hasPendingOfflineSync,
   markPendingOfflineSync,
   saveAsset,
+  saveStudents,
   setLastCloudUid,
   updateAsset,
+  updateStudent,
 } from '../lib/storage';
 import {
+  addCloudStudent,
+  addCloudStudents,
   deleteCloudAsset,
+  deleteCloudStudent,
   getLocalDataSummary,
   LocalDataSummary,
   migrateLocalDataToCloud,
+  replaceCloudStudents,
   saveCloudAsset,
   subscribeCloudAssets,
+  subscribeCloudStudents,
+  updateCloudStudent,
 } from '../lib/cloudStorage';
 
 interface Props {
@@ -56,9 +70,10 @@ interface Props {
 export default function MainScreen({ isOfflineMode = false, onBackToHome }: Props) {
   const { user, authReady, authError, clearAuthMessages, logout } = useAuth();
   const { updateAvailable, isChecking, isUpdating, checkForUpdates, applyUpdate } = useAppUpdate();
-  const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi' | 'penilaian'>('inventaris');
+  const [activeMenu, setActiveMenu] = useState<'inventaris' | 'siswa' | 'absensi' | 'penilaian'>('inventaris');
   const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [logoExists, setLogoExists] = useState(true);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -70,8 +85,14 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
   const [migrationSuccessMsg, setMigrationSuccessMsg] = useState<string | null>(null);
 
   const loadLocalAssets = useCallback(async () => {
-    const data = await getAssets();
+    const [data, localStudents] = await Promise.all([getAssets(), getStudents()]);
     setAssets(data);
+    setStudents(localStudents);
+  }, []);
+
+  const reloadLocalStudents = useCallback(async () => {
+    const localStudents = await getStudents();
+    setStudents(localStudents);
   }, []);
 
   useEffect(() => {
@@ -90,12 +111,12 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     };
   }, []);
 
-  // Preload local/mirrored assets immediately so offline launch never starts empty
+  // Preload local/mirrored assets & students immediately so offline launch never starts empty
   useEffect(() => {
     void loadLocalAssets();
   }, [loadLocalAssets]);
 
-  // Subscribe to cloud assets when signed in & verified
+  // Subscribe to cloud assets & students when signed in & verified
   useEffect(() => {
     if (!authReady) return;
 
@@ -105,8 +126,11 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       return;
     }
 
-    const unsubscribe = subscribeCloudAssets(user.uid, (cloudAssets) => {
+    const unsubscribeAssets = subscribeCloudAssets(user.uid, (cloudAssets) => {
       setAssets(cloudAssets);
+    });
+    const unsubscribeStudents = subscribeCloudStudents(user.uid, (cloudStudents) => {
+      setStudents(cloudStudents);
     });
 
     const migratedFlagKey = `sim_migrated_${user.uid}`;
@@ -130,7 +154,8 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     }
 
     return () => {
-      unsubscribe();
+      unsubscribeAssets();
+      unsubscribeStudents();
     };
   }, [authReady, user, loadLocalAssets]);
 
@@ -397,12 +422,12 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
           </div>
         )}
 
-        {/* Main Menu Switcher: Inventaris, Absensi Siswa, Penilaian Harian */}
-        <div className="flex flex-wrap items-center gap-3 mb-6 pb-4 border-b border-slate-200">
+        {/* Main Menu Switcher: Inventaris, Data Siswa, Absensi Siswa, Penilaian Harian */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-6 pb-4 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setActiveMenu('inventaris')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
               activeMenu === 'inventaris'
                 ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -414,8 +439,21 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
 
           <button
             type="button"
+            onClick={() => setActiveMenu('siswa')}
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+              activeMenu === 'siswa'
+                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Users size={18} />
+            <span>Data Siswa ({students.length})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveMenu('absensi')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
               activeMenu === 'absensi'
                 ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -428,7 +466,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
           <button
             type="button"
             onClick={() => setActiveMenu('penilaian')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
               activeMenu === 'penilaian'
                 ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
@@ -485,13 +523,70 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
               )}
             </div>
           </>
+        ) : activeMenu === 'siswa' ? (
+          <div className="w-full flex-1">
+            <StudentDataManager
+              students={students}
+              onAppendStudents={async (newList) => {
+                if (user && user.emailVerified) {
+                  await addCloudStudents(user.uid, newList);
+                } else {
+                  await appendLocalStudents(newList);
+                  markPendingOfflineSync();
+                  await reloadLocalStudents();
+                }
+              }}
+              onReplaceStudents={async (list) => {
+                if (user && user.emailVerified) {
+                  await replaceCloudStudents(user.uid, list);
+                } else {
+                  await saveStudents(list);
+                  markPendingOfflineSync();
+                  await reloadLocalStudents();
+                }
+              }}
+              onAddStudent={async (student) => {
+                if (user && user.emailVerified) {
+                  await addCloudStudent(user.uid, student);
+                } else {
+                  await addStudent(student);
+                  markPendingOfflineSync();
+                  await reloadLocalStudents();
+                }
+              }}
+              onUpdateStudent={async (student) => {
+                if (user && user.emailVerified) {
+                  await updateCloudStudent(user.uid, student);
+                } else {
+                  await updateStudent(student);
+                  markPendingOfflineSync();
+                  await reloadLocalStudents();
+                }
+              }}
+              onDeleteStudent={async (id) => {
+                if (user && user.emailVerified) {
+                  await deleteCloudStudent(user.uid, id);
+                } else {
+                  await deleteStudent(id);
+                  markPendingOfflineSync();
+                  await reloadLocalStudents();
+                }
+              }}
+            />
+          </div>
         ) : activeMenu === 'absensi' ? (
           <div className="w-full flex-1">
-            <AttendanceManager />
+            <AttendanceManager
+              students={students}
+              onOpenStudentsMenu={() => setActiveMenu('siswa')}
+            />
           </div>
         ) : (
           <div className="w-full flex-1">
-            <AssessmentManager />
+            <AssessmentManager
+              students={students}
+              onOpenStudentsMenu={() => setActiveMenu('siswa')}
+            />
           </div>
         )}
       </main>

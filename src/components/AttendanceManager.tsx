@@ -17,26 +17,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
-  addStudent,
-  appendLocalStudents,
-  deleteStudent,
   getAttendanceMap,
-  getStudents,
   markPendingOfflineSync,
   saveDayAttendance,
-  saveStudents,
-  updateStudent,
   updateStudentAttendanceByDates,
 } from '../lib/storage';
 import {
-  addCloudStudent,
-  addCloudStudents,
-  deleteCloudStudent,
-  replaceCloudStudents,
   saveCloudDayAttendance,
   subscribeCloudAttendance,
-  subscribeCloudStudents,
-  updateCloudStudent,
   updateCloudStudentAttendanceByDates,
 } from '../lib/cloudStorage';
 import {
@@ -54,7 +42,6 @@ import MiniCalendar, {
   formatIndonesianDate,
   getTodayDateStr,
 } from './MiniCalendar';
-import StudentDataManager from './StudentDataManager';
 import StudentAttendanceEditModal from './StudentAttendanceEditModal';
 
 const STATUS_CONFIG: Array<{
@@ -89,10 +76,14 @@ const STATUS_CONFIG: Array<{
   },
 ];
 
-export default function AttendanceManager() {
+interface Props {
+  students: Student[];
+  onOpenStudentsMenu?: () => void;
+}
+
+export default function AttendanceManager({ students, onOpenStudentsMenu }: Props) {
   const { user, authReady } = useAuth();
-  const [subTab, setSubTab] = useState<'input' | 'rekap' | 'semester' | 'siswa'>('input');
-  const [students, setStudents] = useState<Student[]>([]);
+  const [subTab, setSubTab] = useState<'input' | 'rekap' | 'semester'>('input');
   const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
 
   // Input Absensi states
@@ -122,15 +113,11 @@ export default function AttendanceManager() {
   );
 
   const loadLocalData = useCallback(async () => {
-    const [loadedStudents, loadedAttendance] = await Promise.all([
-      getStudents(),
-      getAttendanceMap(),
-    ]);
-    setStudents(loadedStudents);
+    const loadedAttendance = await getAttendanceMap();
     setAttendanceMap(loadedAttendance);
   }, []);
 
-  // Preload local/mirrored students & attendance immediately so offline launch shows all data right away
+  // Preload local/mirrored attendance immediately so offline launch shows all data right away
   useEffect(() => {
     void loadLocalData();
   }, [loadLocalData]);
@@ -143,11 +130,9 @@ export default function AttendanceManager() {
       return;
     }
 
-    const unsubStudents = subscribeCloudStudents(user.uid, setStudents);
     const unsubAttendance = subscribeCloudAttendance(user.uid, setAttendanceMap);
 
     return () => {
-      unsubStudents();
       unsubAttendance();
     };
   }, [authReady, user, loadLocalData]);
@@ -363,20 +348,8 @@ export default function AttendanceManager() {
 
   return (
     <div className="space-y-6">
-      {/* 3 Sub-Menu Tabs: Data Siswa, Input Absensi, Rekap Absensi Siswa */}
+      {/* 3 Sub-Menu Tabs: Input Absensi, Rekap Absensi Siswa, Rekap Semester */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-        <button
-          type="button"
-          onClick={() => setSubTab('siswa')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
-            subTab === 'siswa'
-              ? 'bg-emerald-800 text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Users size={17} />
-          <span>Data Siswa ({students.length})</span>
-        </button>
 
         <button
           type="button"
@@ -603,16 +576,18 @@ export default function AttendanceManager() {
                 </div>
                 <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan buka sub-menu <strong>Data Siswa</strong> untuk mengunggah daftar siswa dalam format Excel atau menambahkannya secara manual.
+                  Silakan buka menu <strong>Data Siswa</strong> untuk mengunggah daftar siswa dalam format Excel atau menambahkannya secara manual.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('siswa')}
-                  className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                >
-                  <UserPlus size={16} />
-                  <span>Buka Data Siswa</span>
-                </button>
+                {onOpenStudentsMenu && (
+                  <button
+                    type="button"
+                    onClick={onOpenStudentsMenu}
+                    className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                  >
+                    <UserPlus size={16} />
+                    <span>Buka Menu Data Siswa</span>
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -840,16 +815,18 @@ export default function AttendanceManager() {
                 </div>
                 <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui sub-menu <strong>Data Siswa</strong>.
+                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui menu <strong>Data Siswa</strong>.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('siswa')}
-                  className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                >
-                  <UserPlus size={16} />
-                  <span>Buka Data Siswa</span>
-                </button>
+                {onOpenStudentsMenu && (
+                  <button
+                    type="button"
+                    onClick={onOpenStudentsMenu}
+                    className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                  >
+                    <UserPlus size={16} />
+                    <span>Buka Menu Data Siswa</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1065,16 +1042,18 @@ export default function AttendanceManager() {
                 </div>
                 <h3 className="text-base font-semibold text-slate-700">Data siswa belum tersedia</h3>
                 <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui sub-menu <strong>Data Siswa</strong>.
+                  Silakan tambahkan atau unggah data siswa terlebih dahulu melalui menu <strong>Data Siswa</strong>.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('siswa')}
-                  className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                >
-                  <UserPlus size={16} />
-                  <span>Buka Data Siswa</span>
-                </button>
+                {onOpenStudentsMenu && (
+                  <button
+                    type="button"
+                    onClick={onOpenStudentsMenu}
+                    className="mt-4 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                  >
+                    <UserPlus size={16} />
+                    <span>Buka Menu Data Siswa</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1157,58 +1136,6 @@ export default function AttendanceManager() {
             )}
           </div>
         </div>
-      )}
-
-      {/* SUB MENU 3: DATA SISWA */}
-      {subTab === 'siswa' && (
-        <StudentDataManager
-          students={students}
-          onAppendStudents={async (newList) => {
-            if (user && user.emailVerified) {
-              await addCloudStudents(user.uid, newList);
-            } else {
-              await appendLocalStudents(newList);
-              markPendingOfflineSync();
-              await loadLocalData();
-            }
-          }}
-          onReplaceStudents={async (list) => {
-            if (user && user.emailVerified) {
-              await replaceCloudStudents(user.uid, list);
-            } else {
-              await saveStudents(list);
-              markPendingOfflineSync();
-              await loadLocalData();
-            }
-          }}
-          onAddStudent={async (student) => {
-            if (user && user.emailVerified) {
-              await addCloudStudent(user.uid, student);
-            } else {
-              await addStudent(student);
-              markPendingOfflineSync();
-              await loadLocalData();
-            }
-          }}
-          onUpdateStudent={async (student) => {
-            if (user && user.emailVerified) {
-              await updateCloudStudent(user.uid, student);
-            } else {
-              await updateStudent(student);
-              markPendingOfflineSync();
-              await loadLocalData();
-            }
-          }}
-          onDeleteStudent={async (id) => {
-            if (user && user.emailVerified) {
-              await deleteCloudStudent(user.uid, id);
-            } else {
-              await deleteStudent(id);
-              markPendingOfflineSync();
-              await loadLocalData();
-            }
-          }}
-        />
       )}
 
       {editingRecapStudent && (
