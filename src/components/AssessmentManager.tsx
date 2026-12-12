@@ -62,7 +62,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const [isSavingScores, setIsSavingScores] = useState(false);
 
   // Filters
-  const [classFilter, setClassFilter] = useState<'ALL' | 'VII' | 'VIII' | 'IX'>('ALL');
+  const [classFilter, setClassFilter] = useState<'VII' | 'VIII' | 'IX'>('VII');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Floating save toast
@@ -139,8 +139,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const filteredStudents = useMemo(
     () =>
       students.filter((student) => {
-        const matchesClass =
-          classFilter === 'ALL' ? true : getBaseGrade(student.kelas) === classFilter;
+        const matchesClass = getBaseGrade(student.kelas) === classFilter;
         const matchesSearch = searchQuery
           ? student.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
             String(student.nomor).includes(searchQuery)
@@ -321,7 +320,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
 
   const handleDownloadRecap = async () => {
     if (!activeSubject) return;
-    const gradeLabel = classFilter === 'ALL' ? undefined : `Kelas ${classFilter}`;
+    const gradeLabel = `Kelas ${classFilter}`;
     await exportAssessmentRecapToExcel(activeSubject, filteredStudents, gradeLabel);
   };
 
@@ -659,7 +658,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                    {(['ALL', 'VII', 'VIII', 'IX'] as const).map((grade) => (
+                    {(['VII', 'VIII', 'IX'] as const).map((grade) => (
                       <button
                         key={grade}
                         type="button"
@@ -670,7 +669,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {grade === 'ALL' ? 'Semua' : `Kelas ${grade}`}
+                        {`Kelas ${grade}`}
                       </button>
                     ))}
                   </div>
@@ -793,7 +792,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               {/* Filter & Search Bar */}
               <div className="p-4 border-b border-slate-200 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
                 <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                  {(['ALL', 'VII', 'VIII', 'IX'] as const).map((grade) => (
+                  {(['VII', 'VIII', 'IX'] as const).map((grade) => (
                     <button
                       key={grade}
                       type="button"
@@ -804,7 +803,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {grade === 'ALL' ? 'Semua' : `Kelas ${grade}`}
+                      {`Kelas ${grade}`}
                     </button>
                   ))}
                 </div>
