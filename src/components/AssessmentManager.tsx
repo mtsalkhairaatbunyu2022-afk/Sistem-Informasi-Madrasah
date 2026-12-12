@@ -828,11 +828,11 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               <div className="overflow-x-auto p-3 sm:p-4">
                 <table className="w-full border-collapse border border-slate-400 text-sm bg-white">
                   <thead>
-                    <tr className="bg-slate-50 text-slate-900 text-xs font-bold uppercase">
+                    <tr className="bg-white text-slate-900 text-xs font-bold uppercase">
                       <th className="py-2 px-3 text-center border border-slate-400 w-16 whitespace-nowrap">
                         NOMOR
                       </th>
-                      <th className="py-2 px-3 text-center border border-slate-400 min-w-[200px] whitespace-nowrap sticky left-0 bg-slate-50 z-[1]">
+                      <th className="py-2 px-3 text-center border border-slate-400 min-w-[200px] whitespace-nowrap sticky left-0 bg-white z-[1]">
                         NAMA
                       </th>
                       {PH_COLUMNS.map((ph) => (

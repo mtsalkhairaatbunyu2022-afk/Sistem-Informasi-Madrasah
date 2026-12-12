@@ -188,22 +188,19 @@ export async function downloadStudentTemplateExcel(): Promise<void> {
     { header: 'KELAS', key: 'kelas', width: 16 },
   ];
 
+  const thinBlackBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+
   const headerRow = worksheet.getRow(1);
   headerRow.height = 24;
   headerRow.eachCell(cell => {
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF065F46' },
-    };
+    cell.font = { bold: true, color: { argb: 'FF000000' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' },
-    };
+    cell.border = thinBlackBorder;
   });
 
   const sampleRows = [
@@ -215,12 +212,7 @@ export async function downloadStudentTemplateExcel(): Promise<void> {
   sampleRows.forEach(item => {
     const row = worksheet.addRow(item);
     row.eachCell((cell, colNumber) => {
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
+      cell.border = thinBlackBorder;
       cell.alignment = {
         vertical: 'middle',
         horizontal: colNumber === 2 ? 'left' : 'center',
@@ -318,22 +310,19 @@ export async function exportAttendanceRecapToExcel(
     { header: 'A', key: 'a', width: 10 },
   ];
 
+  const thinBlackBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+
   const headerRow = worksheet.getRow(1);
   headerRow.height = 24;
   headerRow.eachCell(cell => {
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF065F46' },
-    };
+    cell.font = { bold: true, color: { argb: 'FF000000' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' },
-    };
+    cell.border = thinBlackBorder;
   });
 
   students.forEach(student => {
@@ -352,12 +341,7 @@ export async function exportAttendanceRecapToExcel(
     });
 
     row.eachCell((cell, colNumber) => {
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
+      cell.border = thinBlackBorder;
       cell.alignment = {
         vertical: 'middle',
         horizontal: colNumber === 2 ? 'left' : 'center',
@@ -393,13 +377,13 @@ export async function exportAttendanceSemesterRecapToExcel(
 
   worksheet.mergeCells('A1:I1');
   worksheet.getCell('A1').value = `REKAP ABSENSI SEMESTER ${semesterTitle} (${periodLabel})`;
-  worksheet.getCell('A1').font = { bold: true, size: 13, color: { argb: 'FF065F46' } };
+  worksheet.getCell('A1').font = { bold: true, size: 13, color: { argb: 'FF000000' } };
   worksheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
   worksheet.getRow(1).height = 24;
 
   worksheet.mergeCells('A2:I2');
   worksheet.getCell('A2').value = `MTs Al-Khairaat Bunyu · Tahun Pelajaran ${academicYearLabel}${gradeLabel ? ` · ${gradeLabel}` : ''}`;
-  worksheet.getCell('A2').font = { italic: true, size: 10, color: { argb: 'FF475569' } };
+  worksheet.getCell('A2').font = { italic: true, size: 10, color: { argb: 'FF000000' } };
   worksheet.getCell('A2').alignment = { vertical: 'middle', horizontal: 'center' };
   worksheet.getRow(2).height = 18;
 
@@ -415,23 +399,20 @@ export async function exportAttendanceSemesterRecapToExcel(
     { key: 'persen', width: 16 },
   ];
 
+  const thinBlackBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
+
   const headerRow = worksheet.getRow(4);
   headerRow.values = ['NOMOR', 'NAMA', 'KELAS', 'H', 'I', 'S', 'A', 'TOTAL', 'KEHADIRAN (%)'];
   headerRow.height = 24;
   headerRow.eachCell(cell => {
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF065F46' },
-    };
+    cell.font = { bold: true, color: { argb: 'FF000000' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' },
-    };
+    cell.border = thinBlackBorder;
   });
 
   students.forEach(student => {
@@ -456,12 +437,7 @@ export async function exportAttendanceSemesterRecapToExcel(
     });
 
     row.eachCell((cell, colNumber) => {
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
+      cell.border = thinBlackBorder;
       cell.alignment = {
         vertical: 'middle',
         horizontal: colNumber === 2 ? 'left' : 'center',

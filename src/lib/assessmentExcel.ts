@@ -26,21 +26,16 @@ export async function exportAssessmentRecapToExcel(
   ];
 
   const thinBlackBorder: Partial<ExcelJS.Borders> = {
-    top: { style: 'thin', color: { argb: 'FF1E293B' } },
-    left: { style: 'thin', color: { argb: 'FF1E293B' } },
-    bottom: { style: 'thin', color: { argb: 'FF1E293B' } },
-    right: { style: 'thin', color: { argb: 'FF1E293B' } },
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
   };
 
   const headerRow = worksheet.getRow(1);
   headerRow.height = 24;
   headerRow.eachCell((cell) => {
-    cell.font = { bold: true, size: 11, color: { argb: 'FF0F172A' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFF1F5F9' },
-    };
+    cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
     cell.border = thinBlackBorder;
   });

@@ -11,7 +11,6 @@ import {
   Packer,
   PageOrientation,
   Paragraph,
-  ShadingType,
   Table,
   TableCell,
   TableRow,
@@ -101,23 +100,19 @@ export async function exportToExcel(assets: Asset[]) {
   worksheet.mergeCells('L1:L2');
   worksheet.mergeCells('M1:M2');
 
-  // Format headers
+  // Format headers (normal plain table without background color)
+  const thinBlackBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF000000' } },
+    left: { style: 'thin', color: { argb: 'FF000000' } },
+    bottom: { style: 'thin', color: { argb: 'FF000000' } },
+    right: { style: 'thin', color: { argb: 'FF000000' } },
+  };
   const headerCells = ['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'J1', 'K1', 'L1', 'M1', 'G2', 'H2', 'I2'];
   headerCells.forEach(cellId => {
     const cell = worksheet.getCell(cellId);
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF059669' } // emerald-600
-    };
+    cell.font = { bold: true, color: { argb: 'FF000000' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' }
-    };
+    cell.border = thinBlackBorder;
   });
 
   assets.forEach((asset, index) => {
@@ -139,12 +134,7 @@ export async function exportToExcel(assets: Asset[]) {
     
     // Set cell borders and center aligning numbers
     row.eachCell((cell, colNumber) => {
-      cell.border = {
-        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-        right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
-      };
+      cell.border = thinBlackBorder;
       if ([1, 6, 7, 8, 9, 13].includes(colNumber)) {
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
       } else {
@@ -255,8 +245,10 @@ export function exportToPDF(assets: Asset[]) {
     body: tableRows,
     startY: 20,
     theme: 'grid',
-    headStyles: { fillColor: [5, 150, 105], textColor: [255, 255, 255], fontStyle: 'bold' },
-    bodyStyles: { minCellHeight: 20, valign: 'middle' },
+    styles: { fillColor: false, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.2 },
+    headStyles: { fillColor: false, textColor: [0, 0, 0], fontStyle: 'bold', lineColor: [0, 0, 0], lineWidth: 0.2 },
+    alternateRowStyles: { fillColor: false },
+    bodyStyles: { fillColor: false, minCellHeight: 20, valign: 'middle' },
     columnStyles: {
       0: { cellWidth: 10, halign: 'center' },
       1: { cellWidth: 20 },
@@ -291,14 +283,14 @@ export function exportToPDF(assets: Asset[]) {
 }
 
 const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
-const THIN_GRAY_BORDER = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+const THIN_BLACK_BORDER = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
 const TABLE_BORDERS = {
-  top: THIN_GRAY_BORDER,
-  bottom: THIN_GRAY_BORDER,
-  left: THIN_GRAY_BORDER,
-  right: THIN_GRAY_BORDER,
-  insideHorizontal: THIN_GRAY_BORDER,
-  insideVertical: THIN_GRAY_BORDER,
+  top: THIN_BLACK_BORDER,
+  bottom: THIN_BLACK_BORDER,
+  left: THIN_BLACK_BORDER,
+  right: THIN_BLACK_BORDER,
+  insideHorizontal: THIN_BLACK_BORDER,
+  insideVertical: THIN_BLACK_BORDER,
 };
 const CELL_MARGINS = { top: 80, bottom: 80, left: 100, right: 100 };
 
@@ -310,7 +302,6 @@ function makeHeaderCell(
     rowSpan: options?.rowSpan,
     columnSpan: options?.columnSpan,
     verticalAlign: VerticalAlign.CENTER,
-    shading: { type: ShadingType.CLEAR, color: 'auto', fill: '065F46' },
     margins: CELL_MARGINS,
     children: [
       new Paragraph({
@@ -319,7 +310,7 @@ function makeHeaderCell(
           new TextRun({
             text,
             bold: true,
-            color: 'FFFFFF',
+            color: '000000',
             size: 18,
             font: 'Calibri',
           }),
@@ -491,13 +482,12 @@ export async function exportToDocx(assets: Asset[], options?: OfficialReportOpti
           (title) =>
             new TableCell({
               verticalAlign: VerticalAlign.CENTER,
-              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
               margins: CELL_MARGINS,
               children: [
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
                   children: [
-                    new TextRun({ text: title, bold: true, size: 18, color: '334155', font: 'Calibri' }),
+                    new TextRun({ text: title, bold: true, size: 18, color: '000000', font: 'Calibri' }),
                   ],
                 }),
               ],
@@ -520,7 +510,7 @@ export async function exportToDocx(assets: Asset[], options?: OfficialReportOpti
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
                   children: [
-                    new TextRun({ text: val, bold: true, size: 22, color: '065F46', font: 'Calibri' }),
+                    new TextRun({ text: val, bold: true, size: 22, color: '000000', font: 'Calibri' }),
                   ],
                 }),
               ],
