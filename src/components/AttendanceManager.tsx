@@ -18,6 +18,7 @@ import { AttendanceMap, AttendanceStatus, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   addStudent,
+  appendLocalStudents,
   deleteStudent,
   getAttendanceMap,
   getStudents,
@@ -29,6 +30,7 @@ import {
 } from '../lib/storage';
 import {
   addCloudStudent,
+  addCloudStudents,
   deleteCloudStudent,
   replaceCloudStudents,
   saveCloudDayAttendance,
@@ -1161,6 +1163,15 @@ export default function AttendanceManager() {
       {subTab === 'siswa' && (
         <StudentDataManager
           students={students}
+          onAppendStudents={async (newList) => {
+            if (user && user.emailVerified) {
+              await addCloudStudents(user.uid, newList);
+            } else {
+              await appendLocalStudents(newList);
+              markPendingOfflineSync();
+              await loadLocalData();
+            }
+          }}
           onReplaceStudents={async (list) => {
             if (user && user.emailVerified) {
               await replaceCloudStudents(user.uid, list);

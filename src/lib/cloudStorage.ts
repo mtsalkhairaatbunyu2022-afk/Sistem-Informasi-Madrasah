@@ -287,7 +287,7 @@ export function subscribeCloudStudents(
   const q = query(
     collection(db, 'users', uid, 'students'),
     where('ownerId', '==', uid),
-    limit(500)
+    limit(1000)
   );
 
   return onSnapshot(
@@ -498,6 +498,42 @@ export async function addCloudStudent(uid: string, student: Student): Promise<vo
   }
 }
 
+export async function addCloudStudents(uid: string, newStudents: Student[]): Promise<void> {
+  if (newStudents.length === 0) return;
+  const colPath = `users/${uid}/students`;
+
+  try {
+    let currentBatch = writeBatch(db);
+    let opCount = 0;
+    const batches = [currentBatch];
+
+    for (const student of newStudents) {
+      if (opCount >= 400) {
+        currentBatch = writeBatch(db);
+        batches.push(currentBatch);
+        opCount = 0;
+      }
+      const id = sanitizeId(student.id);
+      const ref = doc(db, 'users', uid, 'students', id);
+      const mutable = buildStudentMutableFields(student);
+      currentBatch.set(ref, {
+        id,
+        ownerId: uid,
+        ...mutable,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      opCount++;
+    }
+
+    for (const b of batches) {
+      await b.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, colPath);
+  }
+}
+
 export async function updateCloudStudent(uid: string, student: Student): Promise<void> {
   const id = sanitizeId(student.id);
   const path = `users/${uid}/students/${id}`;
@@ -530,7 +566,7 @@ export async function replaceCloudStudents(uid: string, nextStudents: Student[])
     const q = query(
       collection(db, 'users', uid, 'students'),
       where('ownerId', '==', uid),
-      limit(500)
+      limit(1000)
     );
     const existingSnap = await getDocsSafe(q);
     const existingDocs = existingSnap?.docs || [];

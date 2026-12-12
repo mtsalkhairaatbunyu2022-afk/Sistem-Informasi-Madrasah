@@ -99,6 +99,12 @@ export async function addStudent(student: Student): Promise<void> {
   await saveStudents(students);
 }
 
+export async function appendLocalStudents(newStudents: Student[]): Promise<void> {
+  if (newStudents.length === 0) return;
+  const existing = await getStudents();
+  await saveStudents([...existing, ...newStudents]);
+}
+
 export async function updateStudent(updatedStudent: Student): Promise<void> {
   const students = await getStudents();
   const next = students.map(s => (s.id === updatedStudent.id ? updatedStudent : s));

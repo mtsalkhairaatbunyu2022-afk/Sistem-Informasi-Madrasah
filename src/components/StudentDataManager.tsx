@@ -10,6 +10,7 @@ import {
 
 interface Props {
   students: Student[];
+  onAppendStudents: (students: Student[]) => Promise<void>;
   onReplaceStudents: (students: Student[]) => Promise<void>;
   onAddStudent: (student: Student) => Promise<void>;
   onUpdateStudent: (student: Student) => Promise<void>;
@@ -18,13 +19,13 @@ interface Props {
 
 export default function StudentDataManager({
   students,
+  onAppendStudents,
   onReplaceStudents,
   onAddStudent,
   onUpdateStudent,
   onDeleteStudent,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState<'ALL' | 'VII' | 'VIII' | 'IX'>('ALL');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -49,18 +50,43 @@ export default function StudentDataManager({
     setIsImporting(true);
     try {
       const parsed = await parseStudentsFromExcel(file);
-      if (importMode === 'replace') {
-        await onReplaceStudents(parsed);
+      const seenKeys = new Set(
+        students.map(
+          (s) => `${s.nomor}::${s.nama.trim().toLowerCase()}::${s.kelas.trim().toUpperCase()}`
+        )
+      );
+
+      const newStudents: Student[] = [];
+      let skippedCount = 0;
+
+      for (const item of parsed) {
+        const key = `${item.nomor}::${item.nama.trim().toLowerCase()}::${item.kelas.trim().toUpperCase()}`;
+        if (seenKeys.has(key)) {
+          skippedCount++;
+        } else {
+          seenKeys.add(key);
+          newStudents.push(item);
+        }
+      }
+
+      if (newStudents.length > 0) {
+        await onAppendStudents(newStudents);
+      }
+
+      if (newStudents.length > 0 && skippedCount > 0) {
         setFeedback({
           type: 'success',
-          message: `Berhasil mengunggah ${parsed.length} data siswa (mengganti data sebelumnya).`,
+          message: `Berhasil menambahkan ${newStudents.length} siswa baru ke daftar (${skippedCount} nama yang sudah ada tetap dipertahankan dan tidak diduplikasi).`,
+        });
+      } else if (newStudents.length > 0) {
+        setFeedback({
+          type: 'success',
+          message: `Berhasil menambahkan ${newStudents.length} siswa baru ke daftar. Data siswa sebelumnya tetap utuh dan tidak terhapus.`,
         });
       } else {
-        const merged = [...students, ...parsed];
-        await onReplaceStudents(merged);
         setFeedback({
           type: 'success',
-          message: `Berhasil menambahkan ${parsed.length} data siswa ke daftar.`,
+          message: `Semua ${skippedCount} nama siswa dalam file ini sudah ada sebelumnya. Tidak ada data yang dihapus atau diduplikasi.`,
         });
       }
     } catch (err) {
@@ -175,32 +201,11 @@ export default function StudentDataManager({
         </div>
 
         <div className="pt-5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Mode Unggah:</span>
-            <div className="inline-flex p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setImportMode('replace')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  importMode === 'replace'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Ganti Semua Data
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportMode('append')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  importMode === 'append'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Tambahkan ke Daftar
-              </button>
-            </div>
+          <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200/80 rounded-lg px-3.5 py-2">
+            <CheckCircle2 size={15} className="text-emerald-700 shrink-0" />
+            <span>
+              <strong>Aman:</strong> Mengunggah file baru hanya menambahkan siswa baru—nama siswa yang sudah ada tidak akan terhapus.
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
