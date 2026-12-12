@@ -21,7 +21,7 @@ import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
-import MadrasahLogoPair from './MadrasahLogoPair';
+import { AlkhairaatLogo, KemenagLogo } from './MadrasahLogoPair';
 import PWAInstallButton from './PWAInstallButton';
 import { Asset } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -182,13 +182,9 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       </div>
 
       <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-10">
-        <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {logoExists ? (
-              <MadrasahLogoPair size="sm" onAlkhairaatError={() => setLogoExists(false)} />
-            ) : (
-              <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
-            )}
+        <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 logo-3d-stage">
+            <KemenagLogo size="sm" />
             <div className="flex flex-col min-w-0">
               <h1 className="text-sm sm:text-base font-black tracking-wide leading-tight text-white text-3d-animated truncate">
                 Sistem Informasi Madrasah
@@ -225,7 +221,15 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-1.5 flex-wrap shrink-0">
+          <div className="order-2 md:order-3 logo-3d-stage shrink-0">
+            {logoExists ? (
+              <AlkhairaatLogo size="sm" onError={() => setLogoExists(false)} />
+            ) : (
+              <PackageSearch size={24} className="text-green-200 animate-bounce shrink-0" />
+            )}
+          </div>
+
+          <div className="order-3 md:order-2 w-full md:w-auto flex items-center justify-end gap-1.5 flex-wrap shrink-0">
             <PWAInstallButton variant="header" />
 
             {user && user.emailVerified ? (
