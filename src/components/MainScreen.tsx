@@ -22,6 +22,7 @@ import AddAssetForm from './AddAssetForm';
 import AssetHistory from './AssetHistory';
 import AttendanceManager from './AttendanceManager';
 import MadrasahLogoPair from './MadrasahLogoPair';
+import PWAInstallButton from './PWAInstallButton';
 import { Asset } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
@@ -36,10 +37,11 @@ import {
 } from '../lib/cloudStorage';
 
 interface Props {
+  isOfflineMode?: boolean;
   onBackToHome: () => void;
 }
 
-export default function MainScreen({ onBackToHome }: Props) {
+export default function MainScreen({ isOfflineMode = false, onBackToHome }: Props) {
   const { user, authReady, authError, clearAuthMessages, logout } = useAuth();
   const { updateAvailable, isChecking, isUpdating, checkForUpdates, applyUpdate } = useAppUpdate();
   const [activeMenu, setActiveMenu] = useState<'inventaris' | 'absensi'>('inventaris');
@@ -120,7 +122,7 @@ export default function MainScreen({ onBackToHome }: Props) {
   };
 
   const handleSave = async (asset: Asset) => {
-    if (user) {
+    if (user && user.emailVerified) {
       await saveCloudAsset(user.uid, asset);
     } else {
       if (editingAsset) {
@@ -140,7 +142,7 @@ export default function MainScreen({ onBackToHome }: Props) {
   };
 
   const handleDelete = async (id: string) => {
-    if (user) {
+    if (user && user.emailVerified) {
       await deleteCloudAsset(user.uid, id);
     } else {
       await deleteAsset(id);
@@ -204,7 +206,7 @@ export default function MainScreen({ onBackToHome }: Props) {
                   </span>
                 )}
 
-                {user && (
+                {user && user.emailVerified ? (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-emerald-950/60 text-emerald-100 border border-emerald-400/40 max-w-[170px] sm:max-w-xs"
                     title={`Akun aktif: ${user.displayName || 'Pengguna Madrasah'}`}
@@ -214,21 +216,39 @@ export default function MainScreen({ onBackToHome }: Props) {
                       {user.displayName || 'Pengguna Madrasah'}
                     </span>
                   </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.2 text-[10px] font-semibold rounded-full bg-amber-950/60 text-amber-200 border border-amber-400/40">
+                    <span>Data Perangkat</span>
+                  </span>
                 )}
               </div>
             </div>
           </div>
 
           <div className="flex items-center justify-end gap-1.5 flex-wrap shrink-0">
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-red-600/90 hover:bg-red-700 text-white rounded-lg text-xs font-bold border border-red-400/40 transition-all shadow-sm"
-              title="Keluar akun"
-            >
-              <LogOut size={13} />
-              <span>Keluar</span>
-            </button>
+            <PWAInstallButton variant="header" />
+
+            {user && user.emailVerified ? (
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-red-600/90 hover:bg-red-700 text-white rounded-lg text-xs font-bold border border-red-400/40 transition-all shadow-sm"
+                title="Keluar akun"
+              >
+                <LogOut size={13} />
+                <span>Keluar</span>
+              </button>
+            ) : isOfflineMode ? (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-green-950 rounded-lg text-xs font-bold border border-yellow-300 transition-all shadow-sm"
+                title="Kembali ke halaman login untuk sinkronisasi Cloud"
+              >
+                <Cloud size={13} />
+                <span>Login Cloud</span>
+              </button>
+            ) : null}
 
             <button
               type="button"

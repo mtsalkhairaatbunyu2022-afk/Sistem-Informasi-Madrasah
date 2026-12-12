@@ -199,7 +199,7 @@ export default function AttendanceManager() {
     if (filledDraftCount === 0) return;
     setIsSaving(true);
     try {
-      if (user) {
+      if (user && user.emailVerified) {
         await saveCloudDayAttendance(user.uid, selectedDate, draftDayRecords);
       } else {
         const updated = await saveDayAttendance(selectedDate, draftDayRecords);
@@ -1154,7 +1154,7 @@ export default function AttendanceManager() {
         <StudentDataManager
           students={students}
           onReplaceStudents={async (list) => {
-            if (user) {
+            if (user && user.emailVerified) {
               await replaceCloudStudents(user.uid, list);
             } else {
               await saveStudents(list);
@@ -1162,7 +1162,7 @@ export default function AttendanceManager() {
             }
           }}
           onAddStudent={async (student) => {
-            if (user) {
+            if (user && user.emailVerified) {
               await addCloudStudent(user.uid, student);
             } else {
               await addStudent(student);
@@ -1170,7 +1170,7 @@ export default function AttendanceManager() {
             }
           }}
           onUpdateStudent={async (student) => {
-            if (user) {
+            if (user && user.emailVerified) {
               await updateCloudStudent(user.uid, student);
             } else {
               await updateStudent(student);
@@ -1178,7 +1178,7 @@ export default function AttendanceManager() {
             }
           }}
           onDeleteStudent={async (id) => {
-            if (user) {
+            if (user && user.emailVerified) {
               await deleteCloudStudent(user.uid, id);
             } else {
               await deleteStudent(id);

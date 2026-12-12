@@ -117,15 +117,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: [
-          'LOGO ALKHAIRAAT KEREN.png',
-          'logo.png',
-          'assets/aistudio/Kementerian_Agama_new_logo_f9b3eec1.png',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'Sistem Informasi Madrasah',
@@ -162,7 +154,8 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['assets/aistudio/image_*', 'version.json'],
+          globIgnores: ['assets/aistudio/image_*', 'version.json', 'sw.js', 'workbox-*.js'],
+          dontCacheBustURLsMatching: /^assets\/.*-[a-zA-Z0-9_-]{8}\.(js|css)$/,
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/version\.json/],

@@ -23,9 +23,11 @@ import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
 import MadrasahLogoPair from './MadrasahLogoPair';
+import PWAInstallButton from './PWAInstallButton';
 
 interface Props {
   onEnter: () => void;
+  onEnterOffline: () => void;
 }
 
 interface SavedAccount {
@@ -65,7 +67,7 @@ function persistSavedAccounts(accounts: SavedAccount[]) {
   }
 }
 
-export default function WelcomeScreen({ onEnter }: Props) {
+export default function WelcomeScreen({ onEnter, onEnterOffline }: Props) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const {
     user,
@@ -366,6 +368,31 @@ export default function WelcomeScreen({ onEnter }: Props) {
             )}
 
             <div className="space-y-3 pt-1">
+              {!isOnline && !(user && user.emailVerified) && (
+                <div className="bg-amber-50/95 rounded-2xl p-4 shadow-xl border border-amber-300 text-left space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <WifiOff size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-xs sm:text-sm font-bold text-amber-950">
+                        Perangkat Sedang Offline
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-amber-900 leading-relaxed">
+                        Anda tetap bisa membuka aplikasi, melihat/menginput data inventaris, dan mengisi absensi siswa menggunakan penyimpanan lokal perangkat. Data dapat disinkronkan ke Cloud saat internet kembali aktif.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onEnterOffline}
+                    className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-green-950 font-black text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2"
+                  >
+                    <WifiOff size={15} />
+                    <span>Masuk Mode Offline</span>
+                    <span aria-hidden="true">&rarr;</span>
+                  </button>
+                </div>
+              )}
+
               {!authReady ? (
                 <div className="w-full py-3 px-6 rounded-xl bg-green-950/50 text-green-200 text-sm font-semibold border border-green-700/40">
                   Memeriksa sesi login...
@@ -846,6 +873,8 @@ export default function WelcomeScreen({ onEnter }: Props) {
               )}
 
               <div className="pt-1 space-y-2.5">
+                <PWAInstallButton variant="welcome" />
+
                 {updateAvailable ? (
                   <div className="space-y-2">
                     <button

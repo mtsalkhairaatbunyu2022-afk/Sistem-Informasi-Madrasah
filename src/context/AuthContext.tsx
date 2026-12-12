@@ -88,6 +88,7 @@ function getFirebaseAuthErrorMessage(error: unknown, fallback: string): string {
 
 async function upsertUserProfile(user: User): Promise<void> {
   if (!user.emailVerified) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
@@ -113,6 +114,10 @@ async function upsertUserProfile(user: User): Promise<void> {
       });
     }
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (msg.includes('offline') || msg.includes('unavailable')) {
+      return;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -129,7 +134,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       setUser(firebaseUser);
       setAuthReady(true);
 
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified && navigator.onLine) {
         try {
           await upsertUserProfile(firebaseUser);
         } catch (err) {

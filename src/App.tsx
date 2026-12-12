@@ -14,21 +14,45 @@ import { UpdateProvider } from './context/UpdateContext';
 function AppRoutes() {
   const { user, authReady } = useAuth();
   const [hasEntered, setHasEntered] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
 
-  // Strict security gate: automatically lock app whenever user signs out or is unverified
+  const isVerifiedCloudUser = Boolean(authReady && user && user.emailVerified);
+
+  // Automatically lock cloud access when signed out unless user explicitly entered offline mode
   useEffect(() => {
-    if (authReady && (!user || !user.emailVerified)) {
+    if (authReady && isVerifiedCloudUser) {
+      setOfflineMode(false);
+    } else if (authReady && !user && !offlineMode) {
       setHasEntered(false);
     }
-  }, [authReady, user]);
+  }, [authReady, isVerifiedCloudUser, user, offlineMode]);
 
-  const canEnterApp = Boolean(hasEntered && authReady && user && user.emailVerified);
+  const canEnterApp = Boolean(hasEntered && (isVerifiedCloudUser || offlineMode));
 
   if (!canEnterApp) {
-    return <WelcomeScreen onEnter={() => setHasEntered(true)} />;
+    return (
+      <WelcomeScreen
+        onEnter={() => {
+          setOfflineMode(false);
+          setHasEntered(true);
+        }}
+        onEnterOffline={() => {
+          setOfflineMode(true);
+          setHasEntered(true);
+        }}
+      />
+    );
   }
 
-  return <MainScreen onBackToHome={() => setHasEntered(false)} />;
+  return (
+    <MainScreen
+      isOfflineMode={offlineMode && !isVerifiedCloudUser}
+      onBackToHome={() => {
+        setHasEntered(false);
+        setOfflineMode(false);
+      }}
+    />
+  );
 }
 
 export default function App() {

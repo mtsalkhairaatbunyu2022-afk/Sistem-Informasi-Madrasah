@@ -2,11 +2,17 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentReference,
+  DocumentSnapshot,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   limit,
   onSnapshot,
+  Query,
   query,
+  QuerySnapshot,
   serverTimestamp,
   setDoc,
   Unsubscribe,
@@ -17,6 +23,54 @@ import {
 import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { getAssets, getAttendanceMap, getStudents } from './storage';
+
+async function getDocSafe(docRef: DocumentReference): Promise<DocumentSnapshot | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    try {
+      return await getDocFromCache(docRef);
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    return await getDoc(docRef);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (msg.includes('offline') || msg.includes('unavailable')) {
+      try {
+        return await getDocFromCache(docRef);
+      } catch {
+        return null;
+      }
+    }
+    throw error;
+  }
+}
+
+async function getDocsSafe(q: Query): Promise<QuerySnapshot | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    try {
+      return await getDocsFromCache(q);
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    return await getDocs(q);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (msg.includes('offline') || msg.includes('unavailable')) {
+      try {
+        return await getDocsFromCache(q);
+      } catch {
+        return null;
+      }
+    }
+    throw error;
+  }
+}
 
 const VALID_STATUSES: AttendanceStatus[] = ['H', 'I', 'S', 'A'];
 
@@ -218,8 +272,8 @@ export async function saveCloudAsset(uid: string, asset: Asset): Promise<void> {
   const mutable = buildAssetMutableFields(asset);
 
   try {
-    const existing = await getDoc(docRef);
-    if (existing.exists()) {
+    const existing = await getDocSafe(docRef);
+    if (existing && existing.exists()) {
       await updateDoc(docRef, {
         ...mutable,
         updatedAt: serverTimestamp(),
@@ -301,8 +355,9 @@ export async function replaceCloudStudents(uid: string, nextStudents: Student[])
       where('ownerId', '==', uid),
       limit(500)
     );
-    const existingSnap = await getDocs(q);
-    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const existingSnap = await getDocsSafe(q);
+    const existingDocs = existingSnap?.docs || [];
+    const existingIds = new Set(existingDocs.map((d) => d.id));
     const normalizedNext = nextStudents.map((s) => ({
       ...s,
       id: sanitizeId(s.id),
@@ -323,7 +378,7 @@ export async function replaceCloudStudents(uid: string, nextStudents: Student[])
       opCount++;
     };
 
-    for (const docSnap of existingSnap.docs) {
+    for (const docSnap of existingDocs) {
       if (!nextIds.has(docSnap.id)) {
         enqueue((b) => b.delete(docSnap.ref));
       }
@@ -373,8 +428,8 @@ export async function saveCloudDayAttendance(
   const docRef = doc(db, 'users', uid, 'attendance', safeDate);
 
   try {
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
+    const existingSnap = await getDocSafe(docRef);
+    if (existingSnap && existingSnap.exists()) {
       const existingData = existingSnap.data();
       const existingRecords = sanitizeDayRecords(
         (existingData.records || {}) as Record<string, AttendanceStatus>
@@ -415,8 +470,8 @@ export async function updateCloudStudentAttendanceByDates(
     const docRef = doc(db, 'users', uid, 'attendance', safeDate);
 
     try {
-      const existingSnap = await getDoc(docRef);
-      if (existingSnap.exists()) {
+      const existingSnap = await getDocSafe(docRef);
+      if (existingSnap && existingSnap.exists()) {
         const existingData = existingSnap.data();
         const nextRecords = sanitizeDayRecords(
           (existingData.records || {}) as Record<string, AttendanceStatus>
@@ -492,8 +547,8 @@ export async function migrateLocalDataToCloud(uid: string): Promise<LocalDataSum
     const path = `users/${uid}/students/${id}`;
     const mutable = buildStudentMutableFields(student);
     try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
+      const snap = await getDocSafe(ref);
+      if (!snap || !snap.exists()) {
         await setDoc(ref, {
           id,
           ownerId: uid,
