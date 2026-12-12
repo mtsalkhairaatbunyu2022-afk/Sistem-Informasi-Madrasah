@@ -21,6 +21,7 @@ import {
   deleteStudent,
   getAttendanceMap,
   getStudents,
+  markPendingOfflineSync,
   saveDayAttendance,
   saveStudents,
   updateStudent,
@@ -127,6 +128,11 @@ export default function AttendanceManager() {
     setAttendanceMap(loadedAttendance);
   }, []);
 
+  // Preload local/mirrored students & attendance immediately so offline launch shows all data right away
+  useEffect(() => {
+    void loadLocalData();
+  }, [loadLocalData]);
+
   useEffect(() => {
     if (!authReady) return;
 
@@ -203,6 +209,7 @@ export default function AttendanceManager() {
         await saveCloudDayAttendance(user.uid, selectedDate, draftDayRecords);
       } else {
         const updated = await saveDayAttendance(selectedDate, draftDayRecords);
+        markPendingOfflineSync();
         setAttendanceMap(updated);
       }
       setDraftDayRecords({});
@@ -234,6 +241,7 @@ export default function AttendanceManager() {
       await updateCloudStudentAttendanceByDates(user.uid, studentId, changes);
     } else {
       const updated = await updateStudentAttendanceByDates(studentId, changes);
+      markPendingOfflineSync();
       setAttendanceMap(updated);
     }
 
@@ -1158,6 +1166,7 @@ export default function AttendanceManager() {
               await replaceCloudStudents(user.uid, list);
             } else {
               await saveStudents(list);
+              markPendingOfflineSync();
               await loadLocalData();
             }
           }}
@@ -1166,6 +1175,7 @@ export default function AttendanceManager() {
               await addCloudStudent(user.uid, student);
             } else {
               await addStudent(student);
+              markPendingOfflineSync();
               await loadLocalData();
             }
           }}
@@ -1174,6 +1184,7 @@ export default function AttendanceManager() {
               await updateCloudStudent(user.uid, student);
             } else {
               await updateStudent(student);
+              markPendingOfflineSync();
               await loadLocalData();
             }
           }}
@@ -1182,6 +1193,7 @@ export default function AttendanceManager() {
               await deleteCloudStudent(user.uid, id);
             } else {
               await deleteStudent(id);
+              markPendingOfflineSync();
               await loadLocalData();
             }
           }}

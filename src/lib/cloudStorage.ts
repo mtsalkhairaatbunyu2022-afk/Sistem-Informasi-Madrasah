@@ -22,7 +22,17 @@ import {
 } from 'firebase/firestore';
 import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { getAssets, getAttendanceMap, getStudents } from './storage';
+import {
+  getAssets,
+  getAttendanceMap,
+  getLastCloudUid,
+  getStudents,
+  hasPendingOfflineSync,
+  saveAssets,
+  saveAttendanceMap,
+  saveStudents,
+  setLastCloudUid,
+} from './storage';
 
 async function getDocSafe(docRef: DocumentReference): Promise<DocumentSnapshot | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -191,7 +201,28 @@ export function subscribeCloudAssets(
         };
       });
       items.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+
+      const isOfflineEmptyCache =
+        items.length === 0 &&
+        snapshot.metadata.fromCache &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        getLastCloudUid() === uid;
+
+      if (isOfflineEmptyCache) {
+        void getAssets().then((mirrored) => {
+          if (mirrored.length > 0) onData(mirrored);
+          else onData([]);
+        });
+        return;
+      }
+
       onData(items);
+
+      if ((!snapshot.metadata.fromCache || items.length > 0) && !hasPendingOfflineSync()) {
+        setLastCloudUid(uid);
+        void saveAssets(items);
+      }
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, colPath);
@@ -223,7 +254,28 @@ export function subscribeCloudStudents(
         };
       });
       items.sort((a, b) => a.nomor - b.nomor);
+
+      const isOfflineEmptyCache =
+        items.length === 0 &&
+        snapshot.metadata.fromCache &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        getLastCloudUid() === uid;
+
+      if (isOfflineEmptyCache) {
+        void getStudents().then((mirrored) => {
+          if (mirrored.length > 0) onData(mirrored);
+          else onData([]);
+        });
+        return;
+      }
+
       onData(items);
+
+      if ((!snapshot.metadata.fromCache || items.length > 0) && !hasPendingOfflineSync()) {
+        setLastCloudUid(uid);
+        void saveStudents(items);
+      }
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, colPath);
@@ -255,7 +307,31 @@ export function subscribeCloudAttendance(
           nextMap[dateStr] = cleaned;
         }
       });
+
+      const isOfflineEmptyCache =
+        Object.keys(nextMap).length === 0 &&
+        snapshot.metadata.fromCache &&
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        getLastCloudUid() === uid;
+
+      if (isOfflineEmptyCache) {
+        void getAttendanceMap().then((mirrored) => {
+          if (Object.keys(mirrored).length > 0) onData(mirrored);
+          else onData({});
+        });
+        return;
+      }
+
       onData(nextMap);
+
+      if (
+        (!snapshot.metadata.fromCache || Object.keys(nextMap).length > 0) &&
+        !hasPendingOfflineSync()
+      ) {
+        setLastCloudUid(uid);
+        void saveAttendanceMap(nextMap);
+      }
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, colPath);

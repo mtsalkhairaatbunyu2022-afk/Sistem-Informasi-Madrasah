@@ -26,7 +26,17 @@ import PWAInstallButton from './PWAInstallButton';
 import { Asset } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
-import { getAssets, saveAsset, updateAsset, deleteAsset } from '../lib/storage';
+import {
+  clearPendingOfflineSync,
+  deleteAsset,
+  getAssets,
+  getLastCloudUid,
+  hasPendingOfflineSync,
+  markPendingOfflineSync,
+  saveAsset,
+  setLastCloudUid,
+  updateAsset,
+} from '../lib/storage';
 import {
   deleteCloudAsset,
   getLocalDataSummary,
@@ -78,6 +88,11 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     };
   }, []);
 
+  // Preload local/mirrored assets immediately so offline launch never starts empty
+  useEffect(() => {
+    void loadLocalAssets();
+  }, [loadLocalAssets]);
+
   // Subscribe to cloud assets when signed in & verified
   useEffect(() => {
     if (!authReady) return;
@@ -93,7 +108,12 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     });
 
     const migratedFlagKey = `sim_migrated_${user.uid}`;
-    if (!localStorage.getItem(migratedFlagKey)) {
+    const lastUid = getLastCloudUid();
+    const shouldCheckMigration =
+      hasPendingOfflineSync() ||
+      (!localStorage.getItem(migratedFlagKey) && (!lastUid || lastUid !== user.uid));
+
+    if (shouldCheckMigration) {
       void getLocalDataSummary().then((summary) => {
         const totalLocal =
           summary.assetCount + summary.studentCount + summary.attendanceDaysCount;
@@ -130,6 +150,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       } else {
         await saveAsset(asset);
       }
+      markPendingOfflineSync();
       await loadLocalAssets();
     }
     setEditingAsset(null);
@@ -146,6 +167,7 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       await deleteCloudAsset(user.uid, id);
     } else {
       await deleteAsset(id);
+      markPendingOfflineSync();
       await loadLocalAssets();
     }
   };
@@ -156,6 +178,8 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     try {
       const migrated = await migrateLocalDataToCloud(user.uid);
       localStorage.setItem(`sim_migrated_${user.uid}`, '1');
+      clearPendingOfflineSync();
+      setLastCloudUid(user.uid);
       setShowMigrationBanner(false);
       setMigrationSuccessMsg(
         `Berhasil menyinkronkan ${migrated.assetCount} aset, ${migrated.studentCount} siswa, dan ${migrated.attendanceDaysCount} hari absensi ke Cloud!`
@@ -168,7 +192,9 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
   const handleDismissMigration = () => {
     if (user) {
       localStorage.setItem(`sim_migrated_${user.uid}`, '1');
+      setLastCloudUid(user.uid);
     }
+    clearPendingOfflineSync();
     setShowMigrationBanner(false);
   };
 

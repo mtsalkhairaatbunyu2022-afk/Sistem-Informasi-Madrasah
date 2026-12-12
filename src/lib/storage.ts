@@ -4,10 +4,56 @@ import { Asset, AttendanceMap, AttendanceStatus, Student } from '../types';
 const STORE_KEY = 'inventaris_madrasah_assets';
 const STUDENTS_STORE_KEY = 'inventaris_madrasah_students';
 const ATTENDANCE_STORE_KEY = 'inventaris_madrasah_attendance';
+const PENDING_OFFLINE_SYNC_KEY = 'sim_pending_offline_sync_v1';
+const LAST_CLOUD_UID_KEY = 'sim_last_cloud_uid_v1';
+
+export function markPendingOfflineSync(): void {
+  try {
+    localStorage.setItem(PENDING_OFFLINE_SYNC_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function hasPendingOfflineSync(): boolean {
+  try {
+    return localStorage.getItem(PENDING_OFFLINE_SYNC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingOfflineSync(): void {
+  try {
+    localStorage.removeItem(PENDING_OFFLINE_SYNC_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getLastCloudUid(): string | null {
+  try {
+    return localStorage.getItem(LAST_CLOUD_UID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastCloudUid(uid: string): void {
+  try {
+    localStorage.setItem(LAST_CLOUD_UID_KEY, uid);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export async function getAssets(): Promise<Asset[]> {
   const assets = await get<Asset[]>(STORE_KEY);
   return assets || [];
+}
+
+export async function saveAssets(assets: Asset[]): Promise<void> {
+  await set(STORE_KEY, assets);
 }
 
 export async function saveAsset(asset: Asset): Promise<void> {
