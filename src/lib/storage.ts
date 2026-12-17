@@ -3,7 +3,11 @@ import {
   Asset,
   AttendanceMap,
   AttendanceStatus,
+  calculateCombinedStudentAverage,
   calculateNoteAverage,
+  getStudentNoteScore,
+  NOTE_COLUMNS,
+  NoteColumnKey,
   PhColumnKey,
   Student,
   StudentNoteAssessment,
@@ -290,6 +294,42 @@ export async function saveLocalAssessmentPhScores(
   return next;
 }
 
+export async function saveLocalAssessmentNoteColScores(
+  subjectId: string,
+  noteColKey: NoteColumnKey,
+  studentScores: Record<string, number | null>
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  const next = list.map((subj) => {
+    if (subj.id !== subjectId) return subj;
+    const nextNotes = { ...(subj.notes || {}) };
+    for (const [studentId, score] of Object.entries(studentScores)) {
+      const current = { ...(nextNotes[studentId] || {}) };
+      if (score === null) {
+        delete current[noteColKey];
+        delete current[noteColKey.toLowerCase()];
+      } else {
+        const num = Number(score);
+        if (Number.isFinite(num) && num >= 0 && num <= 100) {
+          current[noteColKey] = Math.round(num * 10) / 10;
+        }
+      }
+
+      if (Object.keys(current).length === 0) {
+        delete nextNotes[studentId];
+      } else {
+        nextNotes[studentId] = current;
+      }
+    }
+    return {
+      ...subj,
+      notes: nextNotes,
+    };
+  });
+  await saveAssessments(next);
+  return next;
+}
+
 export async function saveLocalAssessmentNotes(
   subjectId: string,
   studentNotes: Record<string, StudentNoteAssessment | null>
@@ -304,63 +344,25 @@ export async function saveLocalAssessmentNotes(
       } else {
         const current: StudentNoteAssessment = { ...(nextNotes[studentId] || {}) };
 
-        if (note.c1 !== undefined) {
-          if (note.c1 === null) delete current.c1;
-          else {
-            const num = Number(note.c1);
+        NOTE_COLUMNS.forEach((col) => {
+          if (note[col] !== undefined) {
+            const num = Number(note[col]);
             if (Number.isFinite(num) && num >= 0 && num <= 100) {
-              current.c1 = Math.round(num * 10) / 10;
+              current[col] = Math.round(num * 10) / 10;
             } else {
-              delete current.c1;
+              delete current[col];
+            }
+          } else if (note[col.toLowerCase()] !== undefined) {
+            const num = Number(note[col.toLowerCase()]);
+            if (Number.isFinite(num) && num >= 0 && num <= 100) {
+              current[col] = Math.round(num * 10) / 10;
+            } else {
+              delete current[col];
             }
           }
-        }
+        });
 
-        if (note.c2 !== undefined) {
-          if (note.c2 === null) delete current.c2;
-          else {
-            const num = Number(note.c2);
-            if (Number.isFinite(num) && num >= 0 && num <= 100) {
-              current.c2 = Math.round(num * 10) / 10;
-            } else {
-              delete current.c2;
-            }
-          }
-        }
-
-        if (note.c3 !== undefined) {
-          if (note.c3 === null) delete current.c3;
-          else {
-            const num = Number(note.c3);
-            if (Number.isFinite(num) && num >= 0 && num <= 100) {
-              current.c3 = Math.round(num * 10) / 10;
-            } else {
-              delete current.c3;
-            }
-          }
-        }
-
-        if (note.kelengkapan !== undefined) {
-          if (note.kelengkapan) current.kelengkapan = note.kelengkapan;
-          else delete current.kelengkapan;
-        }
-
-        if (note.kerapian !== undefined) {
-          if (note.kerapian) current.kerapian = note.kerapian;
-          else delete current.kerapian;
-        }
-
-        const avg = calculateNoteAverage(current);
-        if (avg !== null) current.average = avg;
-        else delete current.average;
-
-        if (
-          current.c1 === undefined &&
-          current.c2 === undefined &&
-          current.c3 === undefined &&
-          !current.kelengkapan &&
-          !current.kerapian
-        ) {
+        if (Object.keys(current).length === 0) {
           delete nextNotes[studentId];
         } else {
           nextNotes[studentId] = current;

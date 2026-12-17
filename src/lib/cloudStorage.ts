@@ -24,17 +24,17 @@ import {
   Asset,
   AttendanceMap,
   AttendanceStatus,
+  calculateCombinedStudentAverage,
   calculateNoteAverage,
-  NOTE_COMPLETENESS_OPTIONS,
-  NoteCompleteness,
+  getStudentNoteScore,
+  NOTE_COLUMNS,
+  NoteColumnKey,
   PH_COLUMNS,
   PhColumnKey,
   Student,
   StudentNoteAssessment,
   StudentPhScores,
   SubjectAssessment,
-  WRITING_NEATNESS_OPTIONS,
-  WritingNeatness,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -238,45 +238,14 @@ function sanitizeAssessmentNotesMap(
     const cleanNote: StudentNoteAssessment = {};
     let hasValue = false;
 
-    const c1 = sanitizeNoteScore(noteObj.c1);
-    if (c1 !== undefined) {
-      cleanNote.c1 = c1;
-      hasValue = true;
-    }
-
-    const c2 = sanitizeNoteScore(noteObj.c2);
-    if (c2 !== undefined) {
-      cleanNote.c2 = c2;
-      hasValue = true;
-    }
-
-    const c3 = sanitizeNoteScore(noteObj.c3);
-    if (c3 !== undefined) {
-      cleanNote.c3 = c3;
-      hasValue = true;
-    }
-
-    const avg = calculateNoteAverage(cleanNote);
-    if (avg !== null) {
-      cleanNote.average = avg;
-      hasValue = true;
-    }
-
-    if (
-      noteObj.kelengkapan &&
-      NOTE_COMPLETENESS_OPTIONS.includes(noteObj.kelengkapan as NoteCompleteness)
-    ) {
-      cleanNote.kelengkapan = noteObj.kelengkapan;
-      hasValue = true;
-    }
-
-    if (
-      noteObj.kerapian &&
-      WRITING_NEATNESS_OPTIONS.includes(noteObj.kerapian as WritingNeatness)
-    ) {
-      cleanNote.kerapian = noteObj.kerapian;
-      hasValue = true;
-    }
+    NOTE_COLUMNS.forEach((col) => {
+      const val = getStudentNoteScore(noteObj, col);
+      const score = sanitizeNoteScore(val);
+      if (score !== undefined) {
+        cleanNote[col] = score;
+        hasValue = true;
+      }
+    });
 
     if (hasValue) {
       cleaned[studentId] = cleanNote;
@@ -974,6 +943,68 @@ export async function saveCloudAssessmentPhScores(
   }
 }
 
+export async function saveCloudAssessmentNoteColScores(
+  uid: string,
+  subjectId: string,
+  namaMapel: string,
+  noteColKey: NoteColumnKey,
+  studentScores: Record<string, number | null>
+): Promise<void> {
+  const id = sanitizeId(subjectId);
+  const path = `users/${uid}/assessments/${id}`;
+  const docRef = doc(db, 'users', uid, 'assessments', id);
+
+  try {
+    const existingSnap = await getDocSafe(docRef);
+    const existingNotes =
+      existingSnap && existingSnap.exists()
+        ? sanitizeAssessmentNotesMap(existingSnap.data().notes as Record<string, StudentNoteAssessment>)
+        : {};
+
+    const mergedNotes: Record<string, StudentNoteAssessment> = { ...existingNotes };
+    for (const [studentId, score] of Object.entries(studentScores)) {
+      const current = { ...(mergedNotes[studentId] || {}) };
+      if (score === null) {
+        delete current[noteColKey];
+        delete current[noteColKey.toLowerCase()];
+      } else {
+        const num = Number(score);
+        if (Number.isFinite(num) && num >= 0 && num <= 100) {
+          current[noteColKey] = Math.round(num * 10) / 10;
+        }
+      }
+
+      if (Object.keys(current).length === 0) {
+        delete mergedNotes[studentId];
+      } else {
+        mergedNotes[studentId] = current;
+      }
+    }
+
+    const sanitizedNotes = sanitizeAssessmentNotesMap(mergedNotes);
+
+    if (existingSnap && existingSnap.exists()) {
+      await updateDoc(docRef, {
+        namaMapel: clampStr(existingSnap.data().namaMapel || namaMapel, 120, 'Mata Pelajaran'),
+        notes: sanitizedNotes,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id,
+        ownerId: uid,
+        namaMapel: clampStr(namaMapel, 120, 'Mata Pelajaran'),
+        scores: {},
+        notes: sanitizedNotes,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function saveCloudAssessmentNotes(
   uid: string,
   subjectId: string,
@@ -998,51 +1029,19 @@ export async function saveCloudAssessmentNotes(
       } else {
         const current: StudentNoteAssessment = { ...(mergedNotes[studentId] || {}) };
 
-        if (note.c1 !== undefined) {
-          const s = sanitizeNoteScore(note.c1);
-          if (s !== undefined) current.c1 = s;
-          else delete current.c1;
-        }
-
-        if (note.c2 !== undefined) {
-          const s = sanitizeNoteScore(note.c2);
-          if (s !== undefined) current.c2 = s;
-          else delete current.c2;
-        }
-
-        if (note.c3 !== undefined) {
-          const s = sanitizeNoteScore(note.c3);
-          if (s !== undefined) current.c3 = s;
-          else delete current.c3;
-        }
-
-        if (note.kelengkapan !== undefined) {
-          if (note.kelengkapan && NOTE_COMPLETENESS_OPTIONS.includes(note.kelengkapan)) {
-            current.kelengkapan = note.kelengkapan;
-          } else {
-            delete current.kelengkapan;
+        NOTE_COLUMNS.forEach((col) => {
+          if (note[col] !== undefined) {
+            const s = sanitizeNoteScore(note[col]);
+            if (s !== undefined) current[col] = s;
+            else delete current[col];
+          } else if (note[col.toLowerCase()] !== undefined) {
+            const s = sanitizeNoteScore(note[col.toLowerCase()]);
+            if (s !== undefined) current[col] = s;
+            else delete current[col];
           }
-        }
+        });
 
-        if (note.kerapian !== undefined) {
-          if (note.kerapian && WRITING_NEATNESS_OPTIONS.includes(note.kerapian)) {
-            current.kerapian = note.kerapian;
-          } else {
-            delete current.kerapian;
-          }
-        }
-
-        const avg = calculateNoteAverage(current);
-        if (avg !== null) current.average = avg;
-        else delete current.average;
-
-        if (
-          current.c1 === undefined &&
-          current.c2 === undefined &&
-          current.c3 === undefined &&
-          !current.kelengkapan &&
-          !current.kerapian
-        ) {
+        if (Object.keys(current).length === 0) {
           delete mergedNotes[studentId];
         } else {
           mergedNotes[studentId] = current;

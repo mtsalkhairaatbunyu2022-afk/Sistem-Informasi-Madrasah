@@ -63,6 +63,41 @@ export const PH_COLUMNS: PhColumnKey[] = [
 
 export type StudentPhScores = Partial<Record<PhColumnKey, number>>;
 
+export type NoteColumnKey =
+  | 'C1'
+  | 'C2'
+  | 'C3'
+  | 'C4'
+  | 'C5'
+  | 'C6'
+  | 'C7'
+  | 'C8'
+  | 'C9'
+  | 'C10'
+  | 'C11'
+  | 'C12'
+  | 'C13'
+  | 'C14'
+  | 'C15';
+
+export const NOTE_COLUMNS: NoteColumnKey[] = [
+  'C1',
+  'C2',
+  'C3',
+  'C4',
+  'C5',
+  'C6',
+  'C7',
+  'C8',
+  'C9',
+  'C10',
+  'C11',
+  'C12',
+  'C13',
+  'C14',
+  'C15',
+];
+
 export type NoteCompleteness = 'Lengkap' | 'Tidak Lengkap';
 
 export type WritingNeatness = 'Sangat Rapih' | 'Cukup Rapih' | 'Kurang Rapih';
@@ -78,22 +113,66 @@ export const WRITING_NEATNESS_OPTIONS: WritingNeatness[] = [
   'Kurang Rapih',
 ];
 
-export interface StudentNoteAssessment {
-  c1?: number; // Nilai Catatan 1 (rentang 80 - 95)
-  c2?: number; // Nilai Catatan 2 (rentang 80 - 95)
-  c3?: number; // Nilai Catatan 3 (rentang 80 - 95)
-  average?: number; // Rata-rata ketiga penilaian catatan (Nilai Akhir / Nilai Asli)
-  kelengkapan?: NoteCompleteness;
-  kerapian?: WritingNeatness;
+export type StudentNoteAssessment = Partial<Record<NoteColumnKey | string, number | string>>;
+
+export function getStudentNoteScore(
+  note?: StudentNoteAssessment | null,
+  col?: NoteColumnKey
+): number | undefined {
+  if (!note || !col) return undefined;
+  const upper = col;
+  const lower = col.toLowerCase();
+  const val = note[upper] !== undefined ? note[upper] : note[lower];
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
 }
 
 export function calculateNoteAverage(note?: StudentNoteAssessment | null): number | null {
   if (!note) return null;
   const values: number[] = [];
-  if (typeof note.c1 === 'number' && Number.isFinite(note.c1)) values.push(note.c1);
-  if (typeof note.c2 === 'number' && Number.isFinite(note.c2)) values.push(note.c2);
-  if (typeof note.c3 === 'number' && Number.isFinite(note.c3)) values.push(note.c3);
+  NOTE_COLUMNS.forEach((col) => {
+    const val = getStudentNoteScore(note, col);
+    if (val !== undefined) values.push(val);
+  });
   if (values.length === 0) return null;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return Math.round((sum / values.length) * 10) / 10;
+}
+
+export function calculateCombinedStudentAverage(
+  phScores: StudentPhScores | undefined | null,
+  noteScores: StudentNoteAssessment | undefined | null
+): number | null {
+  const values: number[] = [];
+
+  // 1. Gather all filled PH scores (PH1 to PH15)
+  if (phScores) {
+    PH_COLUMNS.forEach((ph) => {
+      const val = phScores[ph];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        values.push(val);
+      }
+    });
+  }
+
+  // 2. Gather all filled Note scores (C1 to C15)
+  if (noteScores) {
+    NOTE_COLUMNS.forEach((col) => {
+      const val = getStudentNoteScore(noteScores, col);
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        values.push(val);
+      }
+    });
+  }
+
+  // If no scores are filled at all, return null
+  if (values.length === 0) return null;
+
+  // Only filled parts are averaged (empty parts are skipped)
   const sum = values.reduce((acc, v) => acc + v, 0);
   return Math.round((sum / values.length) * 10) / 10;
 }
@@ -104,3 +183,4 @@ export interface SubjectAssessment {
   scores: Record<string, StudentPhScores>;
   notes?: Record<string, StudentNoteAssessment>;
 }
+
