@@ -1,8 +1,42 @@
 @import "tailwindcss";
 
+@keyframes marquee-glide {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+.running-text-container {
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+  display: block;
+  contain: paint layout;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.running-text-track {
+  display: inline-block;
+  white-space: nowrap;
+  padding-left: 100%;
+  animation: marquee-glide 16s linear infinite;
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Also keep animate-marquee-single mapped cleanly */
 @keyframes marquee-single {
   0% {
-    transform: translate3d(100vw, 0, 0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     transform: translate3d(-100%, 0, 0);
@@ -11,13 +45,14 @@
 
 .animate-marquee-single {
   display: inline-block;
-  flex-shrink: 0;
   white-space: nowrap;
-  animation: marquee-single 16s linear infinite;
+  padding-left: 100%;
+  animation: marquee-glide 16s linear infinite;
   will-change: transform;
+  transform: translateZ(0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transform-style: preserve-3d;
+  text-rendering: geometricPrecision;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

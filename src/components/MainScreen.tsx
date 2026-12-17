@@ -27,6 +27,7 @@ import AssessmentManager from './AssessmentManager';
 import StudentDataManager from './StudentDataManager';
 import { AlkhairaatLogo, KemenagLogo } from './MadrasahLogoPair';
 import PWAInstallButton from './PWAInstallButton';
+import RunningText from './RunningText';
 import { Asset, Student } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
@@ -244,11 +245,10 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
       <header className="bg-gradient-to-r from-green-800 via-emerald-700 to-green-900 text-white shadow-lg sticky top-0 z-20">
         {/* Running Text selalu aktif dan menempel di bagian atas halaman kerja */}
         <div className="w-full bg-gradient-to-br from-white/95 via-emerald-100/90 to-emerald-500/80 text-green-950 py-2 sm:py-2.5 border-b border-emerald-500/40 shadow-sm overflow-hidden relative flex items-center select-none cursor-default">
-          <div className="animate-marquee-single font-black text-xl sm:text-2xl lg:text-[28px] tracking-widest leading-none">
-            <span className="text-green-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]">
-              MTs Al-Khairaat Bunyu
-            </span>
-          </div>
+          <RunningText
+            text="MTs Al-Khairaat Bunyu"
+            textClassName="font-black text-lg sm:text-2xl lg:text-[26px] tracking-widest leading-none text-green-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]"
+          />
         </div>
 
         <div className="w-full px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 grid grid-cols-[auto_1fr_auto] items-center gap-3 sm:gap-5">

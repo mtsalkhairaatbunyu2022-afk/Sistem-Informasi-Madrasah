@@ -24,6 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAppUpdate } from '../context/UpdateContext';
 import MadrasahLogoPair from './MadrasahLogoPair';
 import PWAInstallButton from './PWAInstallButton';
+import RunningText from './RunningText';
 
 interface Props {
   onEnter: () => void;
@@ -306,10 +307,11 @@ export default function WelcomeScreen({ onEnter, onEnterOffline }: Props) {
   return (
     <div className="min-h-screen w-full bg-slate-50 flex flex-col relative overflow-x-hidden">
       {/* Running Text di halaman awal aplikasi */}
-      <div className="w-full sticky top-0 z-20 bg-gradient-to-br from-white/90 via-emerald-200/75 to-emerald-600/60 backdrop-blur-md text-green-950 py-4 border-t border-white/90 border-b-2 border-emerald-500/40 shadow-[0_10px_25px_-5px_rgba(6,95,70,0.18),0_4px_10px_-2px_rgba(16,185,129,0.12),inset_0_2px_4px_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(16,185,129,0.28)] overflow-hidden flex items-center select-none cursor-default">
-        <div className="animate-marquee-single font-black text-[30px] tracking-widest">
-          <span className="text-green-950 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]">MTs Al-Khairaat Bunyu</span>
-        </div>
+      <div className="w-full sticky top-0 z-20 bg-gradient-to-br from-white/90 via-emerald-200/75 to-emerald-600/60 backdrop-blur-md text-green-950 py-3.5 sm:py-4 border-t border-white/90 border-b-2 border-emerald-500/40 shadow-[0_10px_25px_-5px_rgba(6,95,70,0.18),0_4px_10px_-2px_rgba(16,185,129,0.12),inset_0_2px_4px_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(16,185,129,0.28)] overflow-hidden flex items-center select-none cursor-default">
+        <RunningText
+          text="MTs Al-Khairaat Bunyu"
+          textClassName="font-black text-2xl sm:text-[30px] tracking-widest text-green-950 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)] leading-none"
+        />
       </div>
 
       <div className="flex-1 w-full flex flex-col p-3 sm:p-4">

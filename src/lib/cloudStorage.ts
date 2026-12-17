@@ -275,6 +275,11 @@ export function subscribeCloudAssets(
       }
     },
     (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('permission') || !navigator.onLine) {
+        void getAssets().then((mirrored) => onData(mirrored));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, colPath);
     }
   );
@@ -328,6 +333,11 @@ export function subscribeCloudStudents(
       }
     },
     (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('permission') || !navigator.onLine) {
+        void getStudents().then((mirrored) => onData(mirrored));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, colPath);
     }
   );
@@ -384,6 +394,11 @@ export function subscribeCloudAttendance(
       }
     },
     (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('permission') || !navigator.onLine) {
+        void getAttendanceMap().then((mirrored) => onData(mirrored));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, colPath);
     }
   );
@@ -436,6 +451,11 @@ export function subscribeCloudAssessments(
       }
     },
     (error) => {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      if (msg.includes('offline') || msg.includes('unavailable') || msg.includes('permission') || !navigator.onLine) {
+        void getAssessments().then((mirrored) => onData(mirrored));
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, colPath);
     }
   );
