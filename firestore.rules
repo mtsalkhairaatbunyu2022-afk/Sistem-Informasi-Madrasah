@@ -98,11 +98,12 @@ service cloud.firestore {
 
     function isValidSubjectAssessment(data, userId, subjectId) {
       return data.keys().hasAll(['id', 'ownerId', 'namaMapel', 'scores', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerId', 'namaMapel', 'scores', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'namaMapel', 'scores', 'notes', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == subjectId
         && isValidId(data.ownerId) && data.ownerId == userId
         && data.namaMapel is string && data.namaMapel.size() >= 1 && data.namaMapel.size() <= 120
         && data.scores is map && data.scores.size() <= 1000
+        && (!('notes' in data) || (data.notes is map && data.notes.size() <= 1000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -204,7 +205,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['namaMapel', 'scores', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['namaMapel', 'scores', 'notes', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(subjectId);
       }
     }

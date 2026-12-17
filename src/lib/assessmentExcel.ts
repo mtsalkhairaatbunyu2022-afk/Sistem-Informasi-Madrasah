@@ -1,6 +1,6 @@
 import * as ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
-import { PH_COLUMNS, Student, SubjectAssessment } from '../types';
+import { calculateNoteAverage, PH_COLUMNS, Student, SubjectAssessment } from '../types';
 import { sortStudentsByClassAndNomor } from './attendanceExcel';
 
 export async function exportAssessmentRecapToExcel(
@@ -24,6 +24,12 @@ export async function exportAssessmentRecapToExcel(
       key: ph.toLowerCase(),
       width: 9,
     })),
+    { header: 'CATATAN 1 (C1)', key: 'catatan1', width: 16 },
+    { header: 'CATATAN 2 (C2)', key: 'catatan2', width: 16 },
+    { header: 'CATATAN 3 (C3)', key: 'catatan3', width: 16 },
+    { header: 'NILAI AKHIR CATATAN (RATA-RATA)', key: 'nilaiAkhirCatatan', width: 28 },
+    { header: 'KET. CATATAN', key: 'kelengkapanCatatan', width: 18 },
+    { header: 'KERAPIAN TULISAN', key: 'kerapianTulisan', width: 18 },
   ];
 
   const thinBlackBorder: Partial<ExcelJS.Borders> = {
@@ -34,15 +40,21 @@ export async function exportAssessmentRecapToExcel(
   };
 
   const headerRow = worksheet.getRow(1);
-  headerRow.height = 24;
+  headerRow.height = 26;
   headerRow.eachCell((cell) => {
-    cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
-    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cell.border = thinBlackBorder;
   });
 
   sortStudentsByClassAndNomor(students).forEach((student) => {
     const studentScores = subject.scores?.[student.id] || {};
+    const studentNotes = subject.notes?.[student.id];
+    const avgScore =
+      studentNotes?.average !== undefined
+        ? studentNotes.average
+        : calculateNoteAverage(studentNotes);
+
     const rowValues: Record<string, string | number> = {
       nomor: student.nomor,
       nama: student.nama,
@@ -52,6 +64,13 @@ export async function exportAssessmentRecapToExcel(
       const val = studentScores[ph];
       rowValues[ph.toLowerCase()] = val !== undefined && val !== null ? val : '';
     });
+
+    rowValues.catatan1 = studentNotes?.c1 !== undefined && studentNotes?.c1 !== null ? studentNotes.c1 : '';
+    rowValues.catatan2 = studentNotes?.c2 !== undefined && studentNotes?.c2 !== null ? studentNotes.c2 : '';
+    rowValues.catatan3 = studentNotes?.c3 !== undefined && studentNotes?.c3 !== null ? studentNotes.c3 : '';
+    rowValues.nilaiAkhirCatatan = avgScore !== null && avgScore !== undefined ? avgScore : '';
+    rowValues.kelengkapanCatatan = studentNotes?.kelengkapan || '';
+    rowValues.kerapianTulisan = studentNotes?.kerapian || '';
 
     const row = worksheet.addRow(rowValues);
     row.height = 20;

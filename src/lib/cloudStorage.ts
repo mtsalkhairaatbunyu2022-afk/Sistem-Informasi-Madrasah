@@ -24,11 +24,17 @@ import {
   Asset,
   AttendanceMap,
   AttendanceStatus,
+  calculateNoteAverage,
+  NOTE_COMPLETENESS_OPTIONS,
+  NoteCompleteness,
   PH_COLUMNS,
   PhColumnKey,
   Student,
+  StudentNoteAssessment,
   StudentPhScores,
   SubjectAssessment,
+  WRITING_NEATNESS_OPTIONS,
+  WritingNeatness,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -209,10 +215,82 @@ function sanitizeAssessmentScoresMap(
   return cleaned;
 }
 
+function sanitizeNoteScore(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const num = Number(val);
+  if (Number.isFinite(num) && num >= 0 && num <= 100) {
+    return Math.round(num * 10) / 10;
+  }
+  return undefined;
+}
+
+function sanitizeAssessmentNotesMap(
+  rawNotes: Record<string, StudentNoteAssessment> | undefined
+): Record<string, StudentNoteAssessment> {
+  const cleaned: Record<string, StudentNoteAssessment> = {};
+  if (!rawNotes || typeof rawNotes !== 'object') return cleaned;
+
+  let studentCount = 0;
+  for (const [studentId, noteObj] of Object.entries(rawNotes)) {
+    if (studentCount >= 1000) break;
+    if (!studentId || !noteObj || typeof noteObj !== 'object') continue;
+
+    const cleanNote: StudentNoteAssessment = {};
+    let hasValue = false;
+
+    const c1 = sanitizeNoteScore(noteObj.c1);
+    if (c1 !== undefined) {
+      cleanNote.c1 = c1;
+      hasValue = true;
+    }
+
+    const c2 = sanitizeNoteScore(noteObj.c2);
+    if (c2 !== undefined) {
+      cleanNote.c2 = c2;
+      hasValue = true;
+    }
+
+    const c3 = sanitizeNoteScore(noteObj.c3);
+    if (c3 !== undefined) {
+      cleanNote.c3 = c3;
+      hasValue = true;
+    }
+
+    const avg = calculateNoteAverage(cleanNote);
+    if (avg !== null) {
+      cleanNote.average = avg;
+      hasValue = true;
+    }
+
+    if (
+      noteObj.kelengkapan &&
+      NOTE_COMPLETENESS_OPTIONS.includes(noteObj.kelengkapan as NoteCompleteness)
+    ) {
+      cleanNote.kelengkapan = noteObj.kelengkapan;
+      hasValue = true;
+    }
+
+    if (
+      noteObj.kerapian &&
+      WRITING_NEATNESS_OPTIONS.includes(noteObj.kerapian as WritingNeatness)
+    ) {
+      cleanNote.kerapian = noteObj.kerapian;
+      hasValue = true;
+    }
+
+    if (hasValue) {
+      cleaned[studentId] = cleanNote;
+      studentCount++;
+    }
+  }
+  return cleaned;
+}
+
 function buildSubjectAssessmentMutableFields(subject: SubjectAssessment) {
   return {
     namaMapel: clampStr(subject.namaMapel, 120, 'Mata Pelajaran'),
     scores: sanitizeAssessmentScoresMap(subject.scores),
+    notes: sanitizeAssessmentNotesMap(subject.notes),
   };
 }
 
@@ -424,6 +502,7 @@ export function subscribeCloudAssessments(
           id: String(d.id || docSnap.id),
           namaMapel: String(d.namaMapel || ''),
           scores: sanitizeAssessmentScoresMap(d.scores as Record<string, StudentPhScores>),
+          notes: sanitizeAssessmentNotesMap(d.notes as Record<string, StudentNoteAssessment>),
         };
       });
       items.sort((a, b) => a.namaMapel.localeCompare(b.namaMapel, 'id'));
@@ -886,6 +965,106 @@ export async function saveCloudAssessmentPhScores(
         ownerId: uid,
         namaMapel: clampStr(namaMapel, 120, 'Mata Pelajaran'),
         scores: sanitizedScores,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCloudAssessmentNotes(
+  uid: string,
+  subjectId: string,
+  namaMapel: string,
+  studentNotes: Record<string, StudentNoteAssessment | null>
+): Promise<void> {
+  const id = sanitizeId(subjectId);
+  const path = `users/${uid}/assessments/${id}`;
+  const docRef = doc(db, 'users', uid, 'assessments', id);
+
+  try {
+    const existingSnap = await getDocSafe(docRef);
+    const existingNotes =
+      existingSnap && existingSnap.exists()
+        ? sanitizeAssessmentNotesMap(existingSnap.data().notes as Record<string, StudentNoteAssessment>)
+        : {};
+
+    const mergedNotes: Record<string, StudentNoteAssessment> = { ...existingNotes };
+    for (const [studentId, note] of Object.entries(studentNotes)) {
+      if (note === null) {
+        delete mergedNotes[studentId];
+      } else {
+        const current: StudentNoteAssessment = { ...(mergedNotes[studentId] || {}) };
+
+        if (note.c1 !== undefined) {
+          const s = sanitizeNoteScore(note.c1);
+          if (s !== undefined) current.c1 = s;
+          else delete current.c1;
+        }
+
+        if (note.c2 !== undefined) {
+          const s = sanitizeNoteScore(note.c2);
+          if (s !== undefined) current.c2 = s;
+          else delete current.c2;
+        }
+
+        if (note.c3 !== undefined) {
+          const s = sanitizeNoteScore(note.c3);
+          if (s !== undefined) current.c3 = s;
+          else delete current.c3;
+        }
+
+        if (note.kelengkapan !== undefined) {
+          if (note.kelengkapan && NOTE_COMPLETENESS_OPTIONS.includes(note.kelengkapan)) {
+            current.kelengkapan = note.kelengkapan;
+          } else {
+            delete current.kelengkapan;
+          }
+        }
+
+        if (note.kerapian !== undefined) {
+          if (note.kerapian && WRITING_NEATNESS_OPTIONS.includes(note.kerapian)) {
+            current.kerapian = note.kerapian;
+          } else {
+            delete current.kerapian;
+          }
+        }
+
+        const avg = calculateNoteAverage(current);
+        if (avg !== null) current.average = avg;
+        else delete current.average;
+
+        if (
+          current.c1 === undefined &&
+          current.c2 === undefined &&
+          current.c3 === undefined &&
+          !current.kelengkapan &&
+          !current.kerapian
+        ) {
+          delete mergedNotes[studentId];
+        } else {
+          mergedNotes[studentId] = current;
+        }
+      }
+    }
+
+    const sanitizedNotes = sanitizeAssessmentNotesMap(mergedNotes);
+
+    if (existingSnap && existingSnap.exists()) {
+      await updateDoc(docRef, {
+        namaMapel: clampStr(existingSnap.data().namaMapel || namaMapel, 120, 'Mata Pelajaran'),
+        notes: sanitizedNotes,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id,
+        ownerId: uid,
+        namaMapel: clampStr(namaMapel, 120, 'Mata Pelajaran'),
+        scores: {},
+        notes: sanitizedNotes,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  ClipboardEdit,
   Edit3,
   FileSpreadsheet,
   FolderPlus,
@@ -15,17 +16,30 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { PH_COLUMNS, PhColumnKey, Student, SubjectAssessment } from '../types';
+import {
+  calculateNoteAverage,
+  NOTE_COMPLETENESS_OPTIONS,
+  NoteCompleteness,
+  PH_COLUMNS,
+  PhColumnKey,
+  Student,
+  StudentNoteAssessment,
+  SubjectAssessment,
+  WRITING_NEATNESS_OPTIONS,
+  WritingNeatness,
+} from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   deleteLocalAssessmentSubject,
   getAssessments,
   markPendingOfflineSync,
+  saveLocalAssessmentNotes,
   saveLocalAssessmentPhScores,
   saveLocalAssessmentSubject,
 } from '../lib/storage';
 import {
   deleteCloudAssessmentSubject,
+  saveCloudAssessmentNotes,
   saveCloudAssessmentPhScores,
   saveCloudAssessmentSubject,
   subscribeCloudAssessments,
@@ -42,7 +56,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const { user, authReady } = useAuth();
   const [subjects, setSubjects] = useState<SubjectAssessment[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
-  const [subTab, setSubTab] = useState<'input' | 'rekap'>('input');
+  const [subTab, setSubTab] = useState<'input' | 'catatan' | 'rekap'>('input');
 
   // Manual subject creation & editing
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -60,6 +74,14 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [hasUnsavedScores, setHasUnsavedScores] = useState(false);
   const [isSavingScores, setIsSavingScores] = useState(false);
+
+  // Penilaian Catatan state
+  const [draftNotes, setDraftNotes] = useState<Record<string, StudentNoteAssessment>>({});
+  const [draftNoteScores, setDraftNoteScores] = useState<
+    Record<string, { c1: string; c2: string; c3: string }>
+  >({});
+  const [hasUnsavedNotes, setHasUnsavedNotes] = useState(false);
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
 
   // Filters
   const [classFilter, setClassFilter] = useState<'VII' | 'VIII' | 'IX'>('VII');
@@ -111,21 +133,49 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     [subjects, selectedSubjectId]
   );
 
-  // Sync draftInputs with saved scores whenever activeSubject or selectedPh changes
+  // Sync draftInputs & draftNotes with saved data whenever activeSubject or selectedPh changes
   useEffect(() => {
     if (!activeSubject) {
       setDraftInputs({});
       setHasUnsavedScores(false);
+      setDraftNotes({});
+      setDraftNoteScores({});
+      setHasUnsavedNotes(false);
       return;
     }
 
     const nextDraft: Record<string, string> = {};
+    const nextNotes: Record<string, StudentNoteAssessment> = {};
+    const nextScores: Record<string, { c1: string; c2: string; c3: string }> = {};
+
     students.forEach((student) => {
       const val = activeSubject.scores?.[student.id]?.[selectedPh];
       nextDraft[student.id] = val !== undefined && val !== null ? String(val) : '';
+
+      const savedNote = activeSubject.notes?.[student.id];
+      nextScores[student.id] = {
+        c1: savedNote?.c1 !== undefined && savedNote?.c1 !== null ? String(savedNote.c1) : '',
+        c2: savedNote?.c2 !== undefined && savedNote?.c2 !== null ? String(savedNote.c2) : '',
+        c3: savedNote?.c3 !== undefined && savedNote?.c3 !== null ? String(savedNote.c3) : '',
+      };
+
+      if (
+        savedNote &&
+        (savedNote.kelengkapan ||
+          savedNote.kerapian ||
+          savedNote.c1 !== undefined ||
+          savedNote.c2 !== undefined ||
+          savedNote.c3 !== undefined)
+      ) {
+        nextNotes[student.id] = { ...savedNote };
+      }
     });
+
     setDraftInputs(nextDraft);
     setHasUnsavedScores(false);
+    setDraftNotes(nextNotes);
+    setDraftNoteScores(nextScores);
+    setHasUnsavedNotes(false);
   }, [activeSubject, selectedPh, students]);
 
   useEffect(() => {
@@ -177,6 +227,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
       id: crypto.randomUUID(),
       namaMapel: trimmed.slice(0, 120),
       scores: {},
+      notes: {},
     };
 
     try {
@@ -310,6 +361,198 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     }
   };
 
+  const handleNoteScoreChange = (
+    studentId: string,
+    field: 'c1' | 'c2' | 'c3',
+    val: string
+  ) => {
+    // Normalize comma to dot and keep only numbers and decimals
+    const cleanStr = val.replace(',', '.').replace(/[^0-9.]/g, '');
+    setDraftNoteScores((prev) => ({
+      ...prev,
+      [studentId]: {
+        c1: prev[studentId]?.c1 ?? '',
+        c2: prev[studentId]?.c2 ?? '',
+        c3: prev[studentId]?.c3 ?? '',
+        [field]: cleanStr,
+      },
+    }));
+
+    setDraftNotes((prev) => {
+      const current: StudentNoteAssessment = { ...(prev[studentId] || {}) };
+      if (cleanStr.trim() === '') {
+        delete current[field];
+      } else {
+        const num = Number(cleanStr);
+        if (Number.isFinite(num) && num >= 0 && num <= 100) {
+          current[field] = Math.round(num * 10) / 10;
+        } else {
+          delete current[field];
+        }
+      }
+
+      const avg = calculateNoteAverage(current);
+      if (avg !== null) {
+        current.average = avg;
+      } else {
+        delete current.average;
+      }
+
+      return {
+        ...prev,
+        [studentId]: current,
+      };
+    });
+    setHasUnsavedNotes(true);
+  };
+
+  const handleToggleNoteCompleteness = (
+    studentId: string,
+    value: NoteCompleteness
+  ) => {
+    setDraftNotes((prev) => {
+      const current = prev[studentId] || {};
+      const nextVal = current.kelengkapan === value ? undefined : value;
+      const updatedEntry: StudentNoteAssessment = { ...current };
+      if (nextVal) {
+        updatedEntry.kelengkapan = nextVal;
+      } else {
+        delete updatedEntry.kelengkapan;
+      }
+      return {
+        ...prev,
+        [studentId]: updatedEntry,
+      };
+    });
+    setHasUnsavedNotes(true);
+  };
+
+  const handleToggleWritingNeatness = (
+    studentId: string,
+    value: WritingNeatness
+  ) => {
+    setDraftNotes((prev) => {
+      const current = prev[studentId] || {};
+      const nextVal = current.kerapian === value ? undefined : value;
+      const updatedEntry: StudentNoteAssessment = { ...current };
+      if (nextVal) {
+        updatedEntry.kerapian = nextVal;
+      } else {
+        delete updatedEntry.kerapian;
+      }
+      return {
+        ...prev,
+        [studentId]: updatedEntry,
+      };
+    });
+    setHasUnsavedNotes(true);
+  };
+
+  const handleSaveNotes = async () => {
+    if (!activeSubject) return;
+
+    const changes: Record<string, StudentNoteAssessment | null> = {};
+    filteredStudents.forEach((student) => {
+      const entry = draftNotes[student.id];
+      const rawScores = draftNoteScores[student.id];
+
+      const parseNum = (s: string | undefined): number | undefined => {
+        if (!s || s.trim() === '') return undefined;
+        const n = Number(s.trim());
+        if (Number.isFinite(n) && n >= 0 && n <= 100) return Math.round(n * 10) / 10;
+        return undefined;
+      };
+
+      const c1 = parseNum(rawScores?.c1);
+      const c2 = parseNum(rawScores?.c2);
+      const c3 = parseNum(rawScores?.c3);
+      const kelengkapan = entry?.kelengkapan;
+      const kerapian = entry?.kerapian;
+
+      if (
+        c1 === undefined &&
+        c2 === undefined &&
+        c3 === undefined &&
+        !kelengkapan &&
+        !kerapian
+      ) {
+        changes[student.id] = null;
+      } else {
+        const payload: StudentNoteAssessment = {};
+        if (c1 !== undefined) payload.c1 = c1;
+        if (c2 !== undefined) payload.c2 = c2;
+        if (c3 !== undefined) payload.c3 = c3;
+        const avg = calculateNoteAverage(payload);
+        if (avg !== null) payload.average = avg;
+        if (kelengkapan) payload.kelengkapan = kelengkapan;
+        if (kerapian) payload.kerapian = kerapian;
+
+        changes[student.id] = payload;
+      }
+    });
+
+    if (Object.keys(changes).length === 0) return;
+
+    setIsSavingNotes(true);
+    try {
+      if (user && user.emailVerified && navigator.onLine) {
+        await saveCloudAssessmentNotes(
+          user.uid,
+          activeSubject.id,
+          activeSubject.namaMapel,
+          changes
+        );
+      } else {
+        const updated = await saveLocalAssessmentNotes(activeSubject.id, changes);
+        markPendingOfflineSync();
+        setSubjects(updated);
+      }
+      setHasUnsavedNotes(false);
+      setIsToastPaused(false);
+      setSaveNotification(
+        `Penilaian catatan untuk mata pelajaran ${activeSubject.namaMapel} berhasil disimpan!`
+      );
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
+
+  const noteSummaryStats = useMemo(() => {
+    const stats = {
+      totalGraded: 0,
+      classAverage: null as number | null,
+      lengkap: 0,
+      tidakLengkap: 0,
+      sangatRapih: 0,
+      cukupRapih: 0,
+      kurangRapih: 0,
+    };
+    const validAverages: number[] = [];
+
+    filteredStudents.forEach((student) => {
+      const note = draftNotes[student.id];
+      const avg = note ? calculateNoteAverage(note) : null;
+      if (avg !== null) {
+        stats.totalGraded++;
+        validAverages.push(avg);
+      }
+
+      if (note?.kelengkapan === 'Lengkap') stats.lengkap++;
+      else if (note?.kelengkapan === 'Tidak Lengkap') stats.tidakLengkap++;
+
+      if (note?.kerapian === 'Sangat Rapih') stats.sangatRapih++;
+      else if (note?.kerapian === 'Cukup Rapih') stats.cukupRapih++;
+      else if (note?.kerapian === 'Kurang Rapih') stats.kurangRapih++;
+    });
+
+    if (validAverages.length > 0) {
+      const sum = validAverages.reduce((acc, v) => acc + v, 0);
+      stats.classAverage = Math.round((sum / validAverages.length) * 10) / 10;
+    }
+
+    return stats;
+  }, [filteredStudents, draftNotes]);
+
   const getPhFilledCount = (subject: SubjectAssessment | null, ph: PhColumnKey): number => {
     if (!subject) return 0;
     return filteredStudents.reduce((count, s) => {
@@ -400,7 +643,10 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
             <div className="flex flex-wrap gap-2">
               {subjects.map((subj) => {
                 const isActive = subj.id === activeSubject?.id;
-                const filledCount = Object.keys(subj.scores || {}).length;
+                const filledCount = new Set([
+                  ...Object.keys(subj.scores || {}),
+                  ...Object.keys(subj.notes || {}),
+                ]).size;
                 return (
                   <div
                     key={subj.id}
@@ -531,7 +777,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
       {/* Panel 2: Workspace Mata Pelajaran Aktif */}
       {activeSubject && (
         <div className="space-y-4">
-          {/* Sub-tab Switcher: Input Nilai vs Rekap Tabel PH1-PH15 */}
+          {/* Sub-tab Switcher: Input Nilai vs Penilaian Catatan vs Rekap Tabel */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -549,6 +795,19 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
 
               <button
                 type="button"
+                onClick={() => setSubTab('catatan')}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+                  subTab === 'catatan'
+                    ? 'bg-emerald-800 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <ClipboardEdit size={17} />
+                <span>Penilaian Catatan</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSubTab('rekap')}
                 className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
                   subTab === 'rekap'
@@ -557,7 +816,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 }`}
               >
                 <Table2 size={17} />
-                <span>Rekap Nilai (PH1–PH15)</span>
+                <span>Rekap Nilai &amp; Catatan</span>
               </button>
             </div>
 
@@ -765,16 +1024,403 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 </button>
               </div>
             </div>
+          ) : subTab === 'catatan' ? (
+            /* SUB TAB 2: PENILAIAN CATATAN (KELENGKAPAN & KERAPIAN TULISAN) */
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 space-y-4">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
+                      Penilaian Buku Catatan Siswa
+                    </p>
+                    <h3 className="text-lg font-bold text-slate-800 mt-0.5">
+                      {activeSubject.namaMapel} · Kelas {classFilter}
+                    </h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isSavingNotes || filteredStudents.length === 0}
+                    onClick={() => void handleSaveNotes()}
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
+                  >
+                    <Save size={16} />
+                    <span>{isSavingNotes ? 'Menyimpan...' : 'Simpan Penilaian Catatan'}</span>
+                  </button>
+                </div>
+
+                {/* Ringkasan Penilaian Catatan Kelas */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  <div className="rounded-lg border border-emerald-300 bg-emerald-50/90 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-emerald-800">Siswa Dinilai</p>
+                    <p className="text-lg font-bold text-emerald-950 tabular-nums">
+                      {noteSummaryStats.totalGraded}{' '}
+                      <span className="text-xs font-normal text-emerald-700">/ {filteredStudents.length}</span>
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-blue-200 bg-blue-50/80 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-blue-800">Rerata Catatan</p>
+                    <p className="text-lg font-bold text-blue-950 tabular-nums">
+                      {noteSummaryStats.classAverage !== null ? noteSummaryStats.classAverage : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-emerald-800">Lengkap</p>
+                    <p className="text-lg font-bold text-emerald-900 tabular-nums">
+                      {noteSummaryStats.lengkap}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-rose-800">Tidak Lengkap</p>
+                    <p className="text-lg font-bold text-rose-900 tabular-nums">
+                      {noteSummaryStats.tidakLengkap}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-teal-800">Sangat Rapih</p>
+                    <p className="text-lg font-bold text-teal-900 tabular-nums">
+                      {noteSummaryStats.sangatRapih}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2">
+                    <p className="text-[11px] font-semibold text-amber-800">Cukup Rapih</p>
+                    <p className="text-lg font-bold text-amber-900 tabular-nums">
+                      {noteSummaryStats.cukupRapih}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-orange-200 bg-orange-50/70 px-3 py-2 col-span-2 sm:col-span-1">
+                    <p className="text-[11px] font-semibold text-orange-800">Kurang Rapih</p>
+                    <p className="text-lg font-bold text-orange-900 tabular-nums">
+                      {noteSummaryStats.kurangRapih}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-3 text-xs text-emerald-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                  <p>
+                    <strong>Petunjuk Penilaian:</strong> Masukkan nilai <strong>Catatan 1, 2, dan 3 (rentang 80–95)</strong>. Rata-rata dari nilai catatan yang diisi akan otomatis dihitung sebagai <strong>Nilai Asli</strong> siswa.
+                  </p>
+                  <span className="text-[11px] text-emerald-700 bg-white/80 border border-emerald-300 px-2 py-0.5 rounded font-semibold whitespace-nowrap">
+                    Rentang: 80 – 95
+                  </span>
+                </div>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
+                    {(['VII', 'VIII', 'IX'] as const).map((grade) => (
+                      <button
+                        key={grade}
+                        type="button"
+                        onClick={() => setClassFilter(grade)}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          classFilter === grade
+                            ? 'bg-white text-emerald-800 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {`Kelas ${grade}`}
+                      </button>
+                    ))}
+                  </div>
+                  {hasUnsavedNotes && (
+                    <span className="text-xs font-medium text-amber-700">
+                      Ada penilaian catatan belum disimpan
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative w-full md:w-64">
+                  <Search
+                    size={16}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama atau nomor siswa..."
+                    className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Penilaian Catatan Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
+                      <th className="py-3 px-3 font-semibold text-center border-r border-slate-200 w-14">
+                        NO
+                      </th>
+                      <th className="py-3 px-3 font-semibold border-r border-slate-200 min-w-[170px]">
+                        NAMA SISWA
+                      </th>
+                      <th className="py-3 px-2 font-semibold text-center border-r border-slate-200 w-16">
+                        KELAS
+                      </th>
+                      <th className="py-3 px-2 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[155px] bg-emerald-50/50">
+                        CATATAN 1 (80–95)
+                      </th>
+                      <th className="py-3 px-2 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[155px] bg-emerald-50/50">
+                        CATATAN 2 (80–95)
+                      </th>
+                      <th className="py-3 px-2 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[155px] bg-emerald-50/50">
+                        CATATAN 3 (80–95)
+                      </th>
+                      <th className="py-3 px-2 font-black text-center text-emerald-950 border-r border-slate-200 min-w-[130px] bg-emerald-100/70">
+                        RATA-RATA (NILAI ASLI)
+                      </th>
+                      <th className="py-3 px-3 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[180px]">
+                        KET. CATATAN
+                      </th>
+                      <th className="py-3 px-3 font-bold text-center text-emerald-800 min-w-[250px]">
+                        KERAPIAN TULISAN
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-slate-500">
+                          Tidak ada siswa yang sesuai dengan filter kelas atau pencarian.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStudents.map((student) => {
+                        const studentNote = draftNotes[student.id] || {};
+                        const scores = draftNoteScores[student.id] || { c1: '', c2: '', c3: '' };
+                        const avg = calculateNoteAverage(studentNote);
+                        return (
+                          <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-2.5 px-3 text-center font-medium text-slate-600 tabular-nums border-r border-slate-100">
+                              {student.nomor}
+                            </td>
+                            <td className="py-2.5 px-3 font-medium text-slate-800 border-r border-slate-100 whitespace-nowrap">
+                              {student.nama}
+                            </td>
+                            <td className="py-2.5 px-2 text-center font-semibold text-slate-600 border-r border-slate-100">
+                              {student.kelas}
+                            </td>
+
+                            {/* CATATAN 1 */}
+                            <td className="py-2 px-2 border-r border-slate-100 text-center bg-emerald-50/20">
+                              <div className="flex flex-col items-center gap-1">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  maxLength={5}
+                                  value={scores.c1}
+                                  onChange={(e) => handleNoteScoreChange(student.id, 'c1', e.target.value)}
+                                  placeholder="80–95"
+                                  aria-label={`Catatan 1 untuk ${student.nama}`}
+                                  className={`w-20 px-2 py-1 text-center font-bold text-slate-800 rounded-md text-xs tabular-nums border transition-all focus:outline-none focus:ring-2 ${
+                                    scores.c1 && (Number(scores.c1) < 80 || Number(scores.c1) > 95)
+                                      ? 'border-amber-400 bg-amber-50/60 text-amber-900 focus:ring-amber-400'
+                                      : 'border-slate-300 bg-white focus:border-emerald-500 focus:ring-emerald-500'
+                                  }`}
+                                />
+                                <div className="flex items-center gap-1">
+                                  {[80, 85, 90, 95].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => handleNoteScoreChange(student.id, 'c1', String(preset))}
+                                      className={`text-[10px] px-1 py-0.5 rounded font-bold transition-colors ${
+                                        scores.c1 === String(preset)
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                      }`}
+                                      title={`Pilih ${preset}`}
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* CATATAN 2 */}
+                            <td className="py-2 px-2 border-r border-slate-100 text-center bg-emerald-50/20">
+                              <div className="flex flex-col items-center gap-1">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  maxLength={5}
+                                  value={scores.c2}
+                                  onChange={(e) => handleNoteScoreChange(student.id, 'c2', e.target.value)}
+                                  placeholder="80–95"
+                                  aria-label={`Catatan 2 untuk ${student.nama}`}
+                                  className={`w-20 px-2 py-1 text-center font-bold text-slate-800 rounded-md text-xs tabular-nums border transition-all focus:outline-none focus:ring-2 ${
+                                    scores.c2 && (Number(scores.c2) < 80 || Number(scores.c2) > 95)
+                                      ? 'border-amber-400 bg-amber-50/60 text-amber-900 focus:ring-amber-400'
+                                      : 'border-slate-300 bg-white focus:border-emerald-500 focus:ring-emerald-500'
+                                  }`}
+                                />
+                                <div className="flex items-center gap-1">
+                                  {[80, 85, 90, 95].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => handleNoteScoreChange(student.id, 'c2', String(preset))}
+                                      className={`text-[10px] px-1 py-0.5 rounded font-bold transition-colors ${
+                                        scores.c2 === String(preset)
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                      }`}
+                                      title={`Pilih ${preset}`}
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* CATATAN 3 */}
+                            <td className="py-2 px-2 border-r border-slate-100 text-center bg-emerald-50/20">
+                              <div className="flex flex-col items-center gap-1">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  maxLength={5}
+                                  value={scores.c3}
+                                  onChange={(e) => handleNoteScoreChange(student.id, 'c3', e.target.value)}
+                                  placeholder="80–95"
+                                  aria-label={`Catatan 3 untuk ${student.nama}`}
+                                  className={`w-20 px-2 py-1 text-center font-bold text-slate-800 rounded-md text-xs tabular-nums border transition-all focus:outline-none focus:ring-2 ${
+                                    scores.c3 && (Number(scores.c3) < 80 || Number(scores.c3) > 95)
+                                      ? 'border-amber-400 bg-amber-50/60 text-amber-900 focus:ring-amber-400'
+                                      : 'border-slate-300 bg-white focus:border-emerald-500 focus:ring-emerald-500'
+                                  }`}
+                                />
+                                <div className="flex items-center gap-1">
+                                  {[80, 85, 90, 95].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => handleNoteScoreChange(student.id, 'c3', String(preset))}
+                                      className={`text-[10px] px-1 py-0.5 rounded font-bold transition-colors ${
+                                        scores.c3 === String(preset)
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                      }`}
+                                      title={`Pilih ${preset}`}
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* RATA-RATA (NILAI ASLI) */}
+                            <td className="py-2 px-2 border-r border-slate-100 text-center bg-emerald-50/40">
+                              {avg !== null ? (
+                                <div className="flex flex-col items-center justify-center">
+                                  <span className="inline-flex items-center justify-center min-w-[46px] px-2 py-0.5 rounded-full text-xs font-black bg-emerald-700 text-white shadow-sm tabular-nums">
+                                    {avg}
+                                  </span>
+                                  <span className="text-[10px] text-emerald-800 font-semibold mt-0.5">
+                                    Nilai Asli
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 font-medium text-xs">—</span>
+                              )}
+                            </td>
+
+                            {/* KETERANGAN CATATAN */}
+                            <td className="py-2 px-3 border-r border-slate-100">
+                              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                {NOTE_COMPLETENESS_OPTIONS.map((opt) => {
+                                  const isSelected = studentNote.kelengkapan === opt;
+                                  const activeCls =
+                                    opt === 'Lengkap'
+                                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                                      : 'bg-rose-600 text-white border-rose-600 shadow-sm';
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() => handleToggleNoteCompleteness(student.id, opt)}
+                                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap ${
+                                        isSelected
+                                          ? activeCls
+                                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {opt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </td>
+
+                            {/* KERAPIAN TULISAN */}
+                            <td className="py-2 px-3">
+                              <div className="flex items-center justify-center gap-1 flex-wrap">
+                                {WRITING_NEATNESS_OPTIONS.map((opt) => {
+                                  const isSelected = studentNote.kerapian === opt;
+                                  const activeCls =
+                                    opt === 'Sangat Rapih'
+                                      ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                                      : opt === 'Cukup Rapih'
+                                      ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                                      : 'bg-orange-600 text-white border-orange-600 shadow-sm';
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() => handleToggleWritingNeatness(student.id, opt)}
+                                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all whitespace-nowrap ${
+                                        isSelected
+                                          ? activeCls
+                                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {opt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Bottom Save Footer */}
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <span className="text-xs text-slate-500">
+                  Klik ulang tombol pilihan untuk membatalkan status. Data yang disimpan langsung masuk ke tabel <strong>Rekap Nilai &amp; Catatan</strong>.
+                </span>
+                <button
+                  type="button"
+                  disabled={isSavingNotes || filteredStudents.length === 0}
+                  onClick={() => void handleSaveNotes()}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
+                >
+                  <Save size={16} />
+                  <span>{isSavingNotes ? 'Menyimpan...' : 'Simpan Penilaian Catatan'}</span>
+                </button>
+              </div>
+            </div>
           ) : (
-            /* SUB TAB 2: REKAP NILAI SPREADSHEET STYLE (NOMOR | NAMA | PH1 ... PH15) */
+            /* SUB TAB 3: REKAP NILAI & CATATAN SPREADSHEET STYLE */
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-slate-800">
-                    Rekap Penilaian Harian · {activeSubject.namaMapel}
+                    Rekap Penilaian Harian &amp; Catatan · {activeSubject.namaMapel}
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Klik judul kolom <strong>PH1–PH15</strong> jika ingin mengedit nilai kolom tersebut.
+                    Klik judul kolom <strong>PH1–PH15</strong> atau kolom <strong>CATATAN</strong> jika ingin mengedit nilai atau catatan tersebut.
                   </p>
                 </div>
 
@@ -823,7 +1469,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 </div>
               </div>
 
-              {/* Crisp Grid Table Matching Example: NOMOR | NAMA | PH1 .. PH15 */}
+              {/* Crisp Grid Table: NOMOR | NAMA | PH1 .. PH15 | KET. CATATAN | KERAPIAN TULISAN */}
               <div className="overflow-x-auto p-3 sm:p-4">
                 <table className="w-full border-collapse border border-slate-400 text-sm bg-white">
                   <thead>
@@ -852,13 +1498,73 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                           </button>
                         </th>
                       ))}
+                      <th className="py-2 px-2 text-center border border-slate-400 min-w-[60px] whitespace-nowrap bg-emerald-50/50">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-emerald-950 hover:text-emerald-700 transition-colors"
+                          title="Input atau edit Catatan 1 (C1)"
+                        >
+                          C1
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-center border border-slate-400 min-w-[60px] whitespace-nowrap bg-emerald-50/50">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-emerald-950 hover:text-emerald-700 transition-colors"
+                          title="Input atau edit Catatan 2 (C2)"
+                        >
+                          C2
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-center border border-slate-400 min-w-[60px] whitespace-nowrap bg-emerald-50/50">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-emerald-950 hover:text-emerald-700 transition-colors"
+                          title="Input atau edit Catatan 3 (C3)"
+                        >
+                          C3
+                        </button>
+                      </th>
+                      <th className="py-2 px-2 text-center border border-slate-400 min-w-[100px] whitespace-nowrap bg-emerald-100/70">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-emerald-950 hover:text-emerald-700 transition-colors"
+                          title="Rata-rata 3 Penilaian Catatan (Nilai Asli)"
+                        >
+                          NILAI ASLI (RERATA)
+                        </button>
+                      </th>
+                      <th className="py-2 px-3 text-center border border-slate-400 min-w-[125px] whitespace-nowrap bg-slate-50">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-slate-800 hover:text-emerald-700 transition-colors"
+                          title="Edit penilaian keterangan catatan"
+                        >
+                          KET. CATATAN
+                        </button>
+                      </th>
+                      <th className="py-2 px-3 text-center border border-slate-400 min-w-[135px] whitespace-nowrap bg-slate-50">
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('catatan')}
+                          className="w-full font-bold text-slate-800 hover:text-emerald-700 transition-colors"
+                          title="Edit penilaian kerapian tulisan"
+                        >
+                          KERAPIAN TULISAN
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredStudents.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={17}
+                          colSpan={23}
                           className="p-8 text-center text-slate-500 border border-slate-400"
                         >
                           Tidak ada siswa yang sesuai dengan filter atau pencarian.
@@ -867,6 +1573,11 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                     ) : (
                       filteredStudents.map((student) => {
                         const studentScores = activeSubject.scores?.[student.id] || {};
+                        const studentNotes = activeSubject.notes?.[student.id];
+                        const noteAvg =
+                          studentNotes?.average !== undefined
+                            ? studentNotes.average
+                            : calculateNoteAverage(studentNotes);
                         return (
                           <tr key={student.id} className="hover:bg-emerald-50/40 transition-colors">
                             <td className="py-1.5 px-3 text-center text-slate-800 tabular-nums border border-slate-400">
@@ -886,6 +1597,62 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                                 </td>
                               );
                             })}
+                            {/* CATATAN 1 */}
+                            <td className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400 bg-emerald-50/20">
+                              {studentNotes?.c1 !== undefined && studentNotes?.c1 !== null ? studentNotes.c1 : ''}
+                            </td>
+                            {/* CATATAN 2 */}
+                            <td className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400 bg-emerald-50/20">
+                              {studentNotes?.c2 !== undefined && studentNotes?.c2 !== null ? studentNotes.c2 : ''}
+                            </td>
+                            {/* CATATAN 3 */}
+                            <td className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400 bg-emerald-50/20">
+                              {studentNotes?.c3 !== undefined && studentNotes?.c3 !== null ? studentNotes.c3 : ''}
+                            </td>
+                            {/* RATA-RATA NILAI ASLI */}
+                            <td className="py-1.5 px-2 text-center font-bold text-emerald-900 bg-emerald-100/60 tabular-nums border border-slate-400">
+                              {noteAvg !== null && noteAvg !== undefined ? (
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-700 text-white text-xs font-black">
+                                  {noteAvg}
+                                </span>
+                              ) : (
+                                ''
+                              )}
+                            </td>
+                            {/* KET. CATATAN */}
+                            <td className="py-1.5 px-3 text-center border border-slate-400 whitespace-nowrap">
+                              {studentNotes?.kelengkapan ? (
+                                <span
+                                  className={`text-xs font-bold ${
+                                    studentNotes.kelengkapan === 'Lengkap'
+                                      ? 'text-emerald-700'
+                                      : 'text-rose-600'
+                                  }`}
+                                >
+                                  {studentNotes.kelengkapan}
+                                </span>
+                              ) : (
+                                ''
+                              )}
+                            </td>
+                            {/* KERAPIAN TULISAN */}
+                            <td className="py-1.5 px-3 text-center border border-slate-400 whitespace-nowrap">
+                              {studentNotes?.kerapian ? (
+                                <span
+                                  className={`text-xs font-bold ${
+                                    studentNotes.kerapian === 'Sangat Rapih'
+                                      ? 'text-teal-700'
+                                      : studentNotes.kerapian === 'Cukup Rapih'
+                                      ? 'text-amber-600'
+                                      : 'text-orange-600'
+                                  }`}
+                                >
+                                  {studentNotes.kerapian}
+                                </span>
+                              ) : (
+                                ''
+                              )}
+                            </td>
                           </tr>
                         );
                       })
@@ -954,7 +1721,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
             <p className="text-sm text-slate-600 mb-6">
               Yakin ingin menghapus mata pelajaran{' '}
               <span className="font-semibold text-slate-800">{deletingSubject.namaMapel}</span>{' '}
-              beserta seluruh nilai PH1–PH15 di dalamnya?
+              beserta seluruh nilai PH1–PH15 dan penilaian catatan di dalamnya?
             </p>
             <div className="flex justify-end gap-2">
               <button

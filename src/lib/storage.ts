@@ -3,8 +3,10 @@ import {
   Asset,
   AttendanceMap,
   AttendanceStatus,
+  calculateNoteAverage,
   PhColumnKey,
   Student,
+  StudentNoteAssessment,
   SubjectAssessment,
 } from '../types';
 import {
@@ -282,6 +284,92 @@ export async function saveLocalAssessmentPhScores(
     return {
       ...subj,
       scores: nextScores,
+    };
+  });
+  await saveAssessments(next);
+  return next;
+}
+
+export async function saveLocalAssessmentNotes(
+  subjectId: string,
+  studentNotes: Record<string, StudentNoteAssessment | null>
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  const next = list.map((subj) => {
+    if (subj.id !== subjectId) return subj;
+    const nextNotes = { ...(subj.notes || {}) };
+    for (const [studentId, note] of Object.entries(studentNotes)) {
+      if (note === null) {
+        delete nextNotes[studentId];
+      } else {
+        const current: StudentNoteAssessment = { ...(nextNotes[studentId] || {}) };
+
+        if (note.c1 !== undefined) {
+          if (note.c1 === null) delete current.c1;
+          else {
+            const num = Number(note.c1);
+            if (Number.isFinite(num) && num >= 0 && num <= 100) {
+              current.c1 = Math.round(num * 10) / 10;
+            } else {
+              delete current.c1;
+            }
+          }
+        }
+
+        if (note.c2 !== undefined) {
+          if (note.c2 === null) delete current.c2;
+          else {
+            const num = Number(note.c2);
+            if (Number.isFinite(num) && num >= 0 && num <= 100) {
+              current.c2 = Math.round(num * 10) / 10;
+            } else {
+              delete current.c2;
+            }
+          }
+        }
+
+        if (note.c3 !== undefined) {
+          if (note.c3 === null) delete current.c3;
+          else {
+            const num = Number(note.c3);
+            if (Number.isFinite(num) && num >= 0 && num <= 100) {
+              current.c3 = Math.round(num * 10) / 10;
+            } else {
+              delete current.c3;
+            }
+          }
+        }
+
+        if (note.kelengkapan !== undefined) {
+          if (note.kelengkapan) current.kelengkapan = note.kelengkapan;
+          else delete current.kelengkapan;
+        }
+
+        if (note.kerapian !== undefined) {
+          if (note.kerapian) current.kerapian = note.kerapian;
+          else delete current.kerapian;
+        }
+
+        const avg = calculateNoteAverage(current);
+        if (avg !== null) current.average = avg;
+        else delete current.average;
+
+        if (
+          current.c1 === undefined &&
+          current.c2 === undefined &&
+          current.c3 === undefined &&
+          !current.kelengkapan &&
+          !current.kerapian
+        ) {
+          delete nextNotes[studentId];
+        } else {
+          nextNotes[studentId] = current;
+        }
+      }
+    }
+    return {
+      ...subj,
+      notes: nextNotes,
     };
   });
   await saveAssessments(next);

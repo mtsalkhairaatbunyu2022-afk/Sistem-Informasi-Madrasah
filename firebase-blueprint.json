@@ -190,7 +190,7 @@
     },
     "SubjectAssessment": {
       "title": "SubjectAssessment",
-      "description": "Subject container holding daily student assessment scores (PH1-PH15).",
+      "description": "Subject container holding daily student assessment scores (PH1-PH15) and note assessments.",
       "type": "object",
       "properties": {
         "id": {
@@ -209,6 +209,9 @@
           "maxLength": 120
         },
         "scores": {
+          "type": "object"
+        },
+        "notes": {
           "type": "object"
         },
         "createdAt": {
