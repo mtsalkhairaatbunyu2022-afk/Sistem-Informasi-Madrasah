@@ -83,6 +83,15 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const [hasUnsavedNotes, setHasUnsavedNotes] = useState(false);
   const [isSavingNotes, setIsSavingNotes] = useState(false);
 
+  // Score delete state
+  const [deletingScoreItem, setDeletingScoreItem] = useState<{
+    type: 'ph' | 'catatan';
+    studentId: string;
+    studentName: string;
+    ph?: PhColumnKey;
+  } | null>(null);
+  const [isDeletingScore, setIsDeletingScore] = useState(false);
+
   // Filters
   const [classFilter, setClassFilter] = useState<'VII' | 'VIII' | 'IX'>('VII');
   const [searchQuery, setSearchQuery] = useState('');
@@ -567,6 +576,87 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     await exportAssessmentRecapToExcel(activeSubject, filteredStudents, gradeLabel);
   };
 
+  const handleFocusPhInput = (studentId: string) => {
+    const el = document.getElementById(`ph-input-${studentId}`) as HTMLInputElement | null;
+    if (el) {
+      el.focus();
+      el.select();
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleFocusCatatanInput = (studentId: string) => {
+    const el = document.getElementById(`c1-input-${studentId}`) as HTMLInputElement | null;
+    if (el) {
+      el.focus();
+      el.select();
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleConfirmDeleteScore = async () => {
+    if (!activeSubject || !deletingScoreItem) return;
+
+    setIsDeletingScore(true);
+    try {
+      const { type, studentId, studentName, ph } = deletingScoreItem;
+
+      if (type === 'ph' && ph) {
+        setDraftInputs((prev) => ({ ...prev, [studentId]: '' }));
+
+        if (user && user.emailVerified && navigator.onLine) {
+          await saveCloudAssessmentPhScores(
+            user.uid,
+            activeSubject.id,
+            activeSubject.namaMapel,
+            ph,
+            { [studentId]: null }
+          );
+        } else {
+          const updated = await saveLocalAssessmentPhScores(activeSubject.id, ph, {
+            [studentId]: null,
+          });
+          markPendingOfflineSync();
+          setSubjects(updated);
+        }
+
+        setIsToastPaused(false);
+        setSaveNotification(`Nilai ${ph} untuk siswa ${studentName} berhasil dihapus.`);
+      } else if (type === 'catatan') {
+        setDraftNoteScores((prev) => ({
+          ...prev,
+          [studentId]: { c1: '', c2: '', c3: '' },
+        }));
+        setDraftNotes((prev) => {
+          const next = { ...prev };
+          delete next[studentId];
+          return next;
+        });
+
+        if (user && user.emailVerified && navigator.onLine) {
+          await saveCloudAssessmentNotes(
+            user.uid,
+            activeSubject.id,
+            activeSubject.namaMapel,
+            { [studentId]: null }
+          );
+        } else {
+          const updated = await saveLocalAssessmentNotes(activeSubject.id, {
+            [studentId]: null,
+          });
+          markPendingOfflineSync();
+          setSubjects(updated);
+        }
+
+        setIsToastPaused(false);
+        setSaveNotification(`Penilaian catatan untuk siswa ${studentName} berhasil dihapus.`);
+      }
+      setDeletingScoreItem(null);
+    } finally {
+      setIsDeletingScore(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Panel 1: Tambah & Pilih Mata Pelajaran Manual */}
@@ -966,15 +1056,18 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-24">
                         KELAS
                       </th>
-                      <th className="py-3 px-4 font-bold text-center text-emerald-800 w-40">
+                      <th className="py-3 px-4 font-bold text-center text-emerald-800 border-r border-slate-200 w-40">
                         NILAI {selectedPh} (0–100)
+                      </th>
+                      <th className="py-3 px-4 font-bold text-center text-slate-700 w-36">
+                        AKSI
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="p-8 text-center text-slate-500">
+                        <td colSpan={5} className="p-8 text-center text-slate-500">
                           Tidak ada siswa yang sesuai dengan filter kelas atau pencarian.
                         </td>
                       </tr>
@@ -990,8 +1083,9 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                           <td className="py-2.5 px-4 text-center font-semibold text-slate-600 border-r border-slate-100">
                             {student.kelas}
                           </td>
-                          <td className="py-2 px-4 text-center">
+                          <td className="py-2 px-4 text-center border-r border-slate-100">
                             <input
+                              id={`ph-input-${student.id}`}
                               type="text"
                               inputMode="decimal"
                               value={draftInputs[student.id] ?? ''}
@@ -1000,6 +1094,39 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                               aria-label={`Nilai ${selectedPh} untuk ${student.nama}`}
                               className="w-24 px-3 py-1.5 text-center font-bold text-slate-800 border border-slate-300 rounded-lg text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                             />
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleFocusPhInput(student.id)}
+                                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700 hover:border-emerald-300 transition-colors flex items-center gap-1 shadow-xs"
+                                title={`Edit nilai ${selectedPh} untuk ${student.nama}`}
+                              >
+                                <Edit3 size={13} />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  !draftInputs[student.id] &&
+                                  !activeSubject.scores?.[student.id]?.[selectedPh]
+                                }
+                                onClick={() =>
+                                  setDeletingScoreItem({
+                                    type: 'ph',
+                                    studentId: student.id,
+                                    studentName: student.nama,
+                                    ph: selectedPh,
+                                  })
+                                }
+                                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1 shadow-xs"
+                                title={`Hapus nilai ${selectedPh} untuk ${student.nama}`}
+                              >
+                                <Trash2 size={13} />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1176,15 +1303,18 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       <th className="py-3 px-3 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[180px]">
                         KET. CATATAN
                       </th>
-                      <th className="py-3 px-3 font-bold text-center text-emerald-800 min-w-[250px]">
+                      <th className="py-3 px-3 font-bold text-center text-emerald-800 border-r border-slate-200 min-w-[250px]">
                         KERAPIAN TULISAN
+                      </th>
+                      <th className="py-3 px-3 font-bold text-center text-slate-700 min-w-[130px]">
+                        AKSI
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="p-8 text-center text-slate-500">
+                        <td colSpan={10} className="p-8 text-center text-slate-500">
                           Tidak ada siswa yang sesuai dengan filter kelas atau pencarian.
                         </td>
                       </tr>
@@ -1209,6 +1339,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                             <td className="py-2 px-2 border-r border-slate-100 text-center bg-emerald-50/20">
                               <div className="flex flex-col items-center gap-1">
                                 <input
+                                  id={`c1-input-${student.id}`}
                                   type="text"
                                   inputMode="decimal"
                                   maxLength={5}
@@ -1360,7 +1491,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                             </td>
 
                             {/* KERAPIAN TULISAN */}
-                            <td className="py-2 px-3">
+                            <td className="py-2 px-3 border-r border-slate-100">
                               <div className="flex items-center justify-center gap-1 flex-wrap">
                                 {WRITING_NEATNESS_OPTIONS.map((opt) => {
                                   const isSelected = studentNote.kerapian === opt;
@@ -1385,6 +1516,44 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                                     </button>
                                   );
                                 })}
+                              </div>
+                            </td>
+
+                            {/* AKSI: EDIT & HAPUS */}
+                            <td className="py-2 px-3 text-center">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleFocusCatatanInput(student.id)}
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700 hover:border-emerald-300 transition-colors flex items-center gap-1 shadow-xs"
+                                  title={`Edit penilaian catatan untuk ${student.nama}`}
+                                >
+                                  <Edit3 size={13} />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !scores.c1 &&
+                                    !scores.c2 &&
+                                    !scores.c3 &&
+                                    !studentNote.kelengkapan &&
+                                    !studentNote.kerapian &&
+                                    !activeSubject.notes?.[student.id]
+                                  }
+                                  onClick={() =>
+                                    setDeletingScoreItem({
+                                      type: 'catatan',
+                                      studentId: student.id,
+                                      studentName: student.nama,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1 shadow-xs"
+                                  title={`Hapus seluruh penilaian catatan untuk ${student.nama}`}
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Hapus</span>
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -1737,6 +1906,44 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium"
               >
                 Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Score / Note Confirmation Modal */}
+      {deletingScoreItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-800 mb-2">
+              Hapus {deletingScoreItem.type === 'ph' ? `Nilai ${deletingScoreItem.ph}` : 'Penilaian Catatan'}
+            </h3>
+            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+              Yakin ingin menghapus{' '}
+              <span className="font-semibold text-slate-800">
+                {deletingScoreItem.type === 'ph'
+                  ? `nilai ${deletingScoreItem.ph}`
+                  : 'seluruh penilaian catatan (C1, C2, C3, keterangan & kerapian)'}
+              </span>{' '}
+              untuk siswa <strong className="text-slate-900">{deletingScoreItem.studentName}</strong>?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeletingScore}
+                onClick={() => setDeletingScoreItem(null)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingScore}
+                onClick={() => void handleConfirmDeleteScore()}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+              >
+                {isDeletingScore ? 'Menghapus...' : 'Hapus'}
               </button>
             </div>
           </div>
