@@ -14,6 +14,8 @@ import {
   UserPlus,
   Users,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -50,11 +52,19 @@ interface Props {
   onOpenStudentsMenu?: () => void;
 }
 
+type AssessmentSubTab = 'input' | 'catatan' | 'rekap';
+
+const ASSESSMENT_SUBTABS: Array<{ key: AssessmentSubTab; label: string }> = [
+  { key: 'input', label: 'Input Nilai Harian' },
+  { key: 'catatan', label: 'Penilaian Catatan' },
+  { key: 'rekap', label: 'Rekap Nilai & Catatan' },
+];
+
 export default function AssessmentManager({ students, onOpenStudentsMenu }: Props) {
   const { user, authReady } = useAuth();
   const [subjects, setSubjects] = useState<SubjectAssessment[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
-  const [subTab, setSubTab] = useState<'input' | 'catatan' | 'rekap'>('input');
+  const [subTab, setSubTab] = useState<AssessmentSubTab>('input');
 
   // Manual subject creation & editing
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -523,6 +533,13 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     }
   };
 
+  const currentSubTabIndex = ASSESSMENT_SUBTABS.findIndex((t) => t.key === subTab);
+  const prevSubTab = currentSubTabIndex > 0 ? ASSESSMENT_SUBTABS[currentSubTabIndex - 1] : null;
+  const nextSubTab =
+    currentSubTabIndex < ASSESSMENT_SUBTABS.length - 1
+      ? ASSESSMENT_SUBTABS[currentSubTabIndex + 1]
+      : null;
+
   return (
     <div className="space-y-6">
       {/* Panel 1: Tambah & Pilih Mata Pelajaran Manual */}
@@ -776,8 +793,33 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               </button>
             </div>
 
-            <div className="text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-lg">
-              Mapel: {activeSubject.namaMapel}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!prevSubTab}
+                  onClick={() => prevSubTab && setSubTab(prevSubTab.key)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title={prevSubTab ? `Back ke ${prevSubTab.label}` : 'Sudah di tab pertama'}
+                >
+                  <ChevronLeft size={15} />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextSubTab}
+                  onClick={() => nextSubTab && setSubTab(nextSubTab.key)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title={nextSubTab ? `Next ke ${nextSubTab.label}` : 'Sudah di tab terakhir'}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              <div className="text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-lg">
+                Mapel: {activeSubject.namaMapel}
+              </div>
             </div>
           </div>
 

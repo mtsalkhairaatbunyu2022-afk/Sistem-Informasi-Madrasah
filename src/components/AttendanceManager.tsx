@@ -13,6 +13,8 @@ import {
   Pencil,
   CalendarRange,
   Trash2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
@@ -83,9 +85,17 @@ interface Props {
   onOpenStudentsMenu?: () => void;
 }
 
+type AttendanceSubTab = 'input' | 'rekap' | 'semester';
+
+const ATTENDANCE_SUBTABS: Array<{ key: AttendanceSubTab; label: string }> = [
+  { key: 'input', label: 'Input Absensi' },
+  { key: 'rekap', label: 'Rekap Absensi Siswa' },
+  { key: 'semester', label: 'Rekap Semester' },
+];
+
 export default function AttendanceManager({ students, onOpenStudentsMenu }: Props) {
   const { user, authReady } = useAuth();
-  const [subTab, setSubTab] = useState<'input' | 'rekap' | 'semester'>('input');
+  const [subTab, setSubTab] = useState<AttendanceSubTab>('input');
   const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
 
   // Input Absensi states
@@ -364,49 +374,80 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
     });
   };
 
+  const currentSubTabIndex = ATTENDANCE_SUBTABS.findIndex((t) => t.key === subTab);
+  const prevSubTab = currentSubTabIndex > 0 ? ATTENDANCE_SUBTABS[currentSubTabIndex - 1] : null;
+  const nextSubTab =
+    currentSubTabIndex < ATTENDANCE_SUBTABS.length - 1
+      ? ATTENDANCE_SUBTABS[currentSubTabIndex + 1]
+      : null;
+
   return (
     <div className="space-y-6">
       {/* 3 Sub-Menu Tabs: Input Absensi, Rekap Absensi Siswa, Rekap Semester */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab('input')}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+              subTab === 'input'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarCheck size={17} />
+            <span>Input Absensi</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setSubTab('input')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
-            subTab === 'input'
-              ? 'bg-emerald-800 text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <CalendarCheck size={17} />
-          <span>Input Absensi</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('rekap')}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+              subTab === 'rekap'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <BarChart3 size={17} />
+            <span>Rekap Absensi Siswa</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setSubTab('rekap')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
-            subTab === 'rekap'
-              ? 'bg-emerald-800 text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <BarChart3 size={17} />
-          <span>Rekap Absensi Siswa</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('semester')}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
+              subTab === 'semester'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarRange size={17} />
+            <span>Rekap Semester</span>
+          </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => setSubTab('semester')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
-            subTab === 'semester'
-              ? 'bg-emerald-800 text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <CalendarRange size={17} />
-          <span>Rekap Semester</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!prevSubTab}
+            onClick={() => prevSubTab && setSubTab(prevSubTab.key)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            title={prevSubTab ? `Back ke ${prevSubTab.label}` : 'Sudah di tab pertama'}
+          >
+            <ChevronLeft size={15} />
+            <span>Back</span>
+          </button>
+          <button
+            type="button"
+            disabled={!nextSubTab}
+            onClick={() => nextSubTab && setSubTab(nextSubTab.key)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            title={nextSubTab ? `Next ke ${nextSubTab.label}` : 'Sudah di tab terakhir'}
+          >
+            <span>Next</span>
+            <ChevronRight size={15} />
+          </button>
+        </div>
       </div>
 
       {/* Interactive Floating Toast Notification (auto-dismiss ~6 seconds) */}

@@ -18,6 +18,8 @@ import {
   RefreshCw,
   BookOpenCheck,
   Users,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import AddAssetForm from './AddAssetForm';
@@ -70,10 +72,19 @@ interface Props {
   onBackToHome: () => void;
 }
 
+type MainMenuKey = 'inventaris' | 'siswa' | 'absensi' | 'penilaian';
+
+const MAIN_MENU_ORDER: Array<{ key: MainMenuKey; label: string }> = [
+  { key: 'inventaris', label: 'Inventaris' },
+  { key: 'siswa', label: 'Data Siswa' },
+  { key: 'absensi', label: 'Absensi Siswa (Kelas IX)' },
+  { key: 'penilaian', label: 'Penilaian Harian' },
+];
+
 export default function MainScreen({ isOfflineMode = false, onBackToHome }: Props) {
   const { user, authReady, authError, clearAuthMessages, logout } = useAuth();
   const { updateAvailable, isChecking, isUpdating, checkForUpdates, applyUpdate } = useAppUpdate();
-  const [activeMenu, setActiveMenu] = useState<'inventaris' | 'siswa' | 'absensi' | 'penilaian'>('inventaris');
+  const [activeMenu, setActiveMenu] = useState<MainMenuKey>('inventaris');
   const [activeTab, setActiveTab] = useState<'add' | 'history'>('history');
   const [assets, setAssets] = useState<Asset[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -238,6 +249,18 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
     }
     clearPendingOfflineSync();
     setShowMigrationBanner(false);
+  };
+
+  const currentMenuIndex = MAIN_MENU_ORDER.findIndex((m) => m.key === activeMenu);
+  const prevMenu = currentMenuIndex > 0 ? MAIN_MENU_ORDER[currentMenuIndex - 1] : null;
+  const nextMenu =
+    currentMenuIndex < MAIN_MENU_ORDER.length - 1 ? MAIN_MENU_ORDER[currentMenuIndex + 1] : null;
+
+  const navigateToMenu = (menu: MainMenuKey, scrollTop = false) => {
+    setActiveMenu(menu);
+    if (scrollTop) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   return (
@@ -436,88 +459,140 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
         )}
 
         {/* Main Menu Switcher: Inventaris, Data Siswa, Absensi Siswa, Penilaian Harian */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-6 pb-4 border-b border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveMenu('inventaris')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
-              activeMenu === 'inventaris'
-                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Package size={18} />
-            <span>Inventaris</span>
-          </button>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveMenu('inventaris')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+                activeMenu === 'inventaris'
+                  ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Package size={18} />
+              <span>Inventaris</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMenu('siswa')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
-              activeMenu === 'siswa'
-                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Users size={18} />
-            <span>Data Siswa ({students.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('siswa')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+                activeMenu === 'siswa'
+                  ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Users size={18} />
+              <span>Data Siswa ({students.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMenu('absensi')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
-              activeMenu === 'absensi'
-                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <ClipboardCheck size={18} />
-            <span>Absensi Siswa (Kelas IX)</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('absensi')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+                activeMenu === 'absensi'
+                  ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <ClipboardCheck size={18} />
+              <span>Absensi Siswa (Kelas IX)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveMenu('penilaian')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
-              activeMenu === 'penilaian'
-                ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <BookOpenCheck size={18} />
-            <span>Penilaian Harian</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveMenu('penilaian')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap ${
+                activeMenu === 'penilaian'
+                  ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <BookOpenCheck size={18} />
+              <span>Penilaian Harian</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!prevMenu}
+              onClick={() => prevMenu && navigateToMenu(prevMenu.key)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+              title={prevMenu ? `Back ke ${prevMenu.label}` : 'Sudah di menu pertama'}
+            >
+              <ChevronLeft size={16} />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              disabled={!nextMenu}
+              onClick={() => nextMenu && navigateToMenu(nextMenu.key)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-700 text-white border border-emerald-700 hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+              title={nextMenu ? `Next ke ${nextMenu.label}` : 'Sudah di menu terakhir'}
+            >
+              <span>Next</span>
+              <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
 
         {activeMenu === 'inventaris' ? (
           <>
-            <div className="flex gap-4 mb-6">
-              <button
-                onClick={() => { setActiveTab('add'); setEditingAsset(null); }}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
-                  activeTab === 'add'
-                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <PlusSquare size={20} />
-                <span className="hidden sm:inline">{editingAsset ? 'Edit Aset' : 'Tambah Aset'}</span>
-                <span className="sm:hidden">{editingAsset ? 'Edit' : 'Tambah'}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <div className="flex flex-1 sm:flex-none gap-3 sm:gap-4">
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('add'); setEditingAsset(null); }}
+                  className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
+                    activeTab === 'add'
+                      ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <PlusSquare size={20} />
+                  <span className="hidden sm:inline">{editingAsset ? 'Edit Aset' : 'Tambah Aset'}</span>
+                  <span className="sm:hidden">{editingAsset ? 'Edit' : 'Tambah'}</span>
+                </button>
 
-              <button
-                onClick={() => setActiveTab('history')}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
-                  activeTab === 'history'
-                    ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <History size={20} />
-                <span className="hidden sm:inline">Riwayat Aset</span>
-                <span className="sm:hidden">Riwayat</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('history')}
+                  className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all ${
+                    activeTab === 'history'
+                      ? 'bg-gradient-to-r from-green-800 to-emerald-700 text-white shadow-md shadow-green-900/20 ring-2 ring-green-700'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <History size={20} />
+                  <span className="hidden sm:inline">Riwayat Aset</span>
+                  <span className="sm:hidden">Riwayat</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={activeTab === 'add'}
+                  onClick={() => { setActiveTab('add'); setEditingAsset(null); }}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Back ke Tambah Aset"
+                >
+                  <ChevronLeft size={15} />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={activeTab === 'history'}
+                  onClick={() => setActiveTab('history')}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Next ke Riwayat Aset"
+                >
+                  <span>Next</span>
+                  <ChevronRight size={15} />
+                </button>
+              </div>
             </div>
 
             <div className="w-full flex-1">
@@ -602,6 +677,33 @@ export default function MainScreen({ isOfflineMode = false, onBackToHome }: Prop
             />
           </div>
         )}
+
+        {/* Bottom Menu Quick Navigation (Back & Next) */}
+        <div className="mt-8 pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={!prevMenu}
+            onClick={() => prevMenu && navigateToMenu(prevMenu.key, true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+          >
+            <ChevronLeft size={17} />
+            <span>Back{prevMenu ? `: ${prevMenu.label}` : ''}</span>
+          </button>
+
+          <span className="hidden sm:inline text-xs font-semibold text-slate-500 tabular-nums">
+            Menu {currentMenuIndex + 1} / {MAIN_MENU_ORDER.length}
+          </span>
+
+          <button
+            type="button"
+            disabled={!nextMenu}
+            onClick={() => nextMenu && navigateToMenu(nextMenu.key, true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-emerald-700 text-white border border-emerald-700 hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+          >
+            <span>Next{nextMenu ? `: ${nextMenu.label}` : ''}</span>
+            <ChevronRight size={17} />
+          </button>
+        </div>
       </main>
     </div>
   );
