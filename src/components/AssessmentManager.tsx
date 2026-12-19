@@ -6,7 +6,6 @@ import {
   Edit3,
   FileSpreadsheet,
   FolderPlus,
-  Plus,
   Save,
   Search,
   Table2,
@@ -19,7 +18,9 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  calculateCombinedStudentAverage,
+  calculatePairedPhNoteScore,
+  getNoteColumnLabel,
+  getPairedNoteColumnForPh,
   getStudentNoteScore,
   NOTE_COLUMNS,
   NoteColumnKey,
@@ -52,12 +53,11 @@ interface Props {
   onOpenStudentsMenu?: () => void;
 }
 
-type AssessmentSubTab = 'input' | 'catatan' | 'rekap';
+type AssessmentSubTab = 'input' | 'rekap';
 
 const ASSESSMENT_SUBTABS: Array<{ key: AssessmentSubTab; label: string }> = [
-  { key: 'input', label: 'Input Nilai Harian' },
-  { key: 'catatan', label: 'Penilaian Catatan' },
-  { key: 'rekap', label: 'Rekap Nilai & Catatan' },
+  { key: 'input', label: 'Input Nilai (PH & PC)' },
+  { key: 'rekap', label: 'Rekap Nilai (PH1–PH15)' },
 ];
 
 export default function AssessmentManager({ students, onOpenStudentsMenu }: Props) {
@@ -77,21 +77,19 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
   const [editingSubjectName, setEditingSubjectName] = useState('');
   const [deletingSubject, setDeletingSubject] = useState<SubjectAssessment | null>(null);
 
-  // PH1-PH15 score input state
+  // PH1-PH15 & PC1-PC15 score input state
   const [selectedPh, setSelectedPh] = useState<PhColumnKey>('PH1');
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [hasUnsavedScores, setHasUnsavedScores] = useState(false);
-  const [isSavingScores, setIsSavingScores] = useState(false);
 
-  // Catatan C1-C15 score input state
   const [selectedNote, setSelectedNote] = useState<NoteColumnKey>('C1');
   const [draftNoteInputs, setDraftNoteInputs] = useState<Record<string, string>>({});
   const [hasUnsavedNotes, setHasUnsavedNotes] = useState(false);
-  const [isSavingNotes, setIsSavingNotes] = useState(false);
+
+  const [isSavingScores, setIsSavingScores] = useState(false);
 
   // Score delete state
   const [deletingScoreItem, setDeletingScoreItem] = useState<{
-    type: 'ph' | 'catatan';
     studentId: string;
     studentName: string;
     ph?: PhColumnKey;
@@ -149,32 +147,41 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     [subjects, selectedSubjectId]
   );
 
-  // Sync draftInputs & draftNoteInputs with saved data whenever activeSubject, selectedPh, or selectedNote changes
+  // Sync PH draftInputs whenever activeSubject or selectedPh changes
   useEffect(() => {
     if (!activeSubject) {
       setDraftInputs({});
       setHasUnsavedScores(false);
+      return;
+    }
+
+    const nextDraft: Record<string, string> = {};
+    students.forEach((student) => {
+      const val = activeSubject.scores?.[student.id]?.[selectedPh];
+      nextDraft[student.id] = val !== undefined && val !== null ? String(val) : '';
+    });
+
+    setDraftInputs(nextDraft);
+    setHasUnsavedScores(false);
+  }, [activeSubject, selectedPh, students]);
+
+  // Sync PC draftNoteInputs whenever activeSubject or selectedNote changes
+  useEffect(() => {
+    if (!activeSubject) {
       setDraftNoteInputs({});
       setHasUnsavedNotes(false);
       return;
     }
 
-    const nextDraft: Record<string, string> = {};
     const nextNoteDraft: Record<string, string> = {};
-
     students.forEach((student) => {
-      const val = activeSubject.scores?.[student.id]?.[selectedPh];
-      nextDraft[student.id] = val !== undefined && val !== null ? String(val) : '';
-
       const noteVal = getStudentNoteScore(activeSubject.notes?.[student.id], selectedNote);
       nextNoteDraft[student.id] = noteVal !== undefined && noteVal !== null ? String(noteVal) : '';
     });
 
-    setDraftInputs(nextDraft);
-    setHasUnsavedScores(false);
     setDraftNoteInputs(nextNoteDraft);
     setHasUnsavedNotes(false);
-  }, [activeSubject, selectedPh, selectedNote, students]);
+  }, [activeSubject, selectedNote, students]);
 
   useEffect(() => {
     if (!saveNotification || isToastPaused) return;
@@ -312,47 +319,117 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     setHasUnsavedScores(true);
   };
 
-  const handleSavePhScores = async () => {
+  const handleSelectPhChange = (ph: PhColumnKey) => {
+    setSelectedPh(ph);
+    setSelectedNote(getPairedNoteColumnForPh(ph));
+  };
+
+  const handleSaveCombinedScores = async () => {
     if (!activeSubject) return;
 
-    const changes: Record<string, number | null> = {};
+    const phChanges: Record<string, number | null> = {};
+    const noteChanges: Record<string, number | null> = {};
+
     filteredStudents.forEach((student) => {
-      const raw = (draftInputs[student.id] ?? '').trim();
-      if (raw === '') {
-        changes[student.id] = null;
+      // PH changes
+      const rawPh = (draftInputs[student.id] ?? '').trim();
+      const existingPh = activeSubject.scores?.[student.id]?.[selectedPh];
+      if (rawPh === '') {
+        if (existingPh !== undefined && existingPh !== null) {
+          phChanges[student.id] = null;
+        }
       } else {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
-          changes[student.id] = Math.round(parsed * 100) / 100;
+        const parsedPh = Number(rawPh);
+        if (Number.isFinite(parsedPh) && parsedPh >= 0 && parsedPh <= 100) {
+          const roundedPh = Math.round(parsedPh * 100) / 100;
+          if (roundedPh !== existingPh) {
+            phChanges[student.id] = roundedPh;
+          }
+        }
+      }
+
+      // PC (Catatan) changes
+      const rawNote = (draftNoteInputs[student.id] ?? '').trim();
+      const existingNote = getStudentNoteScore(activeSubject.notes?.[student.id], selectedNote);
+      if (rawNote === '') {
+        if (existingNote !== undefined && existingNote !== null) {
+          noteChanges[student.id] = null;
+        }
+      } else {
+        const parsedNote = Number(rawNote);
+        if (Number.isFinite(parsedNote) && parsedNote >= 0 && parsedNote <= 100) {
+          const roundedNote = Math.round(parsedNote * 100) / 100;
+          if (roundedNote !== existingNote) {
+            noteChanges[student.id] = roundedNote;
+          }
         }
       }
     });
 
-    if (Object.keys(changes).length === 0) return;
+    const hasPhChanges = Object.keys(phChanges).length > 0;
+    const hasNoteChanges = Object.keys(noteChanges).length > 0;
+    const pcLabel = getNoteColumnLabel(selectedNote);
+
+    if (!hasPhChanges && !hasNoteChanges) {
+      setIsToastPaused(false);
+      setSaveNotification(`Tidak ada perubahan nilai ${selectedPh} atau ${pcLabel} untuk disimpan.`);
+      return;
+    }
 
     setIsSavingScores(true);
     try {
-      if (user && user.emailVerified) {
-        await saveCloudAssessmentPhScores(
-          user.uid,
-          activeSubject.id,
-          activeSubject.namaMapel,
-          selectedPh,
-          changes
-        );
-      } else {
-        const updated = await saveLocalAssessmentPhScores(
-          activeSubject.id,
-          selectedPh,
-          changes
-        );
-        markPendingOfflineSync();
-        setSubjects(updated);
+      const isOnlineCloud = Boolean(user && user.emailVerified && navigator.onLine);
+
+      if (hasPhChanges) {
+        if (isOnlineCloud && user) {
+          await saveCloudAssessmentPhScores(
+            user.uid,
+            activeSubject.id,
+            activeSubject.namaMapel,
+            selectedPh,
+            phChanges
+          );
+        } else {
+          const updated = await saveLocalAssessmentPhScores(
+            activeSubject.id,
+            selectedPh,
+            phChanges
+          );
+          markPendingOfflineSync();
+          setSubjects(updated);
+        }
       }
+
+      if (hasNoteChanges) {
+        if (isOnlineCloud && user) {
+          await saveCloudAssessmentNoteColScores(
+            user.uid,
+            activeSubject.id,
+            activeSubject.namaMapel,
+            selectedNote,
+            noteChanges
+          );
+        } else {
+          const updated = await saveLocalAssessmentNoteColScores(
+            activeSubject.id,
+            selectedNote,
+            noteChanges
+          );
+          markPendingOfflineSync();
+          setSubjects(updated);
+        }
+      }
+
       setHasUnsavedScores(false);
+      setHasUnsavedNotes(false);
       setIsToastPaused(false);
+
+      const savedLabels: string[] = [];
+      if (hasPhChanges) savedLabels.push(selectedPh);
+      if (hasNoteChanges) savedLabels.push(pcLabel);
+
       setSaveNotification(
-        `Nilai ${selectedPh} untuk mata pelajaran ${activeSubject.namaMapel} berhasil disimpan!`
+        `Nilai ${savedLabels.join(' & ')} untuk mata pelajaran ${activeSubject.namaMapel} berhasil disimpan!`
       );
     } finally {
       setIsSavingScores(false);
@@ -383,53 +460,6 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     setHasUnsavedNotes(true);
   };
 
-  const handleSaveNoteScores = async () => {
-    if (!activeSubject) return;
-
-    const changes: Record<string, number | null> = {};
-    filteredStudents.forEach((student) => {
-      const raw = (draftNoteInputs[student.id] ?? '').trim();
-      if (raw === '') {
-        changes[student.id] = null;
-      } else {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
-          changes[student.id] = Math.round(parsed * 100) / 100;
-        }
-      }
-    });
-
-    if (Object.keys(changes).length === 0) return;
-
-    setIsSavingNotes(true);
-    try {
-      if (user && user.emailVerified && navigator.onLine) {
-        await saveCloudAssessmentNoteColScores(
-          user.uid,
-          activeSubject.id,
-          activeSubject.namaMapel,
-          selectedNote,
-          changes
-        );
-      } else {
-        const updated = await saveLocalAssessmentNoteColScores(
-          activeSubject.id,
-          selectedNote,
-          changes
-        );
-        markPendingOfflineSync();
-        setSubjects(updated);
-      }
-      setHasUnsavedNotes(false);
-      setIsToastPaused(false);
-      setSaveNotification(
-        `Nilai Catatan ${selectedNote} untuk mata pelajaran ${activeSubject.namaMapel} berhasil disimpan!`
-      );
-    } finally {
-      setIsSavingNotes(false);
-    }
-  };
-
   const getPhFilledCount = (subject: SubjectAssessment | null, ph: PhColumnKey): number => {
     if (!subject) return 0;
     return filteredStudents.reduce((count, s) => {
@@ -455,17 +485,8 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     await exportAssessmentRecapToExcel(activeSubject, filteredStudents, gradeLabel);
   };
 
-  const handleFocusPhInput = (studentId: string) => {
+  const handleFocusRowInput = (studentId: string) => {
     const el = document.getElementById(`ph-input-${studentId}`) as HTMLInputElement | null;
-    if (el) {
-      el.focus();
-      el.select();
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
-
-  const handleFocusNoteInput = (studentId: string) => {
-    const el = document.getElementById(`note-input-${studentId}`) as HTMLInputElement | null;
     if (el) {
       el.focus();
       el.select();
@@ -478,12 +499,13 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
 
     setIsDeletingScore(true);
     try {
-      const { type, studentId, studentName, ph, noteCol } = deletingScoreItem;
+      const { studentId, studentName, ph, noteCol } = deletingScoreItem;
+      const isOnlineCloud = Boolean(user && user.emailVerified && navigator.onLine);
+      const deletedLabels: string[] = [];
 
-      if (type === 'ph' && ph) {
+      if (ph) {
         setDraftInputs((prev) => ({ ...prev, [studentId]: '' }));
-
-        if (user && user.emailVerified && navigator.onLine) {
+        if (isOnlineCloud && user) {
           await saveCloudAssessmentPhScores(
             user.uid,
             activeSubject.id,
@@ -498,13 +520,12 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
           markPendingOfflineSync();
           setSubjects(updated);
         }
+        deletedLabels.push(ph);
+      }
 
-        setIsToastPaused(false);
-        setSaveNotification(`Nilai ${ph} untuk siswa ${studentName} berhasil dihapus.`);
-      } else if (type === 'catatan' && noteCol) {
+      if (noteCol) {
         setDraftNoteInputs((prev) => ({ ...prev, [studentId]: '' }));
-
-        if (user && user.emailVerified && navigator.onLine) {
+        if (isOnlineCloud && user) {
           await saveCloudAssessmentNoteColScores(
             user.uid,
             activeSubject.id,
@@ -521,12 +542,13 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
           markPendingOfflineSync();
           setSubjects(updated);
         }
-
-        setIsToastPaused(false);
-        setSaveNotification(
-          `Nilai Catatan ${noteCol} untuk siswa ${studentName} berhasil dihapus.`
-        );
+        deletedLabels.push(getNoteColumnLabel(noteCol));
       }
+
+      setIsToastPaused(false);
+      setSaveNotification(
+        `Nilai ${deletedLabels.join(' & ')} untuk siswa ${studentName} berhasil dihapus.`
+      );
       setDeletingScoreItem(null);
     } finally {
       setIsDeletingScore(false);
@@ -750,7 +772,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
       {/* Panel 2: Workspace Mata Pelajaran Aktif */}
       {activeSubject && (
         <div className="space-y-4">
-          {/* Sub-tab Switcher: Input Nilai vs Penilaian Catatan vs Rekap Tabel */}
+          {/* Sub-tab Switcher: Input Nilai (PH & PC) vs Rekap Tabel */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -762,21 +784,8 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <Plus size={17} />
-                <span>Input Nilai Harian</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSubTab('catatan')}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap ${
-                  subTab === 'catatan'
-                    ? 'bg-emerald-800 text-white shadow-sm'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
                 <ClipboardEdit size={17} />
-                <span>Penilaian Catatan</span>
+                <span>Input Nilai (PH &amp; PC)</span>
               </button>
 
               <button
@@ -789,7 +798,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 }`}
               >
                 <Table2 size={17} />
-                <span>Rekap Nilai &amp; Catatan</span>
+                <span>Rekap Nilai (PH1–PH15)</span>
               </button>
             </div>
 
@@ -847,68 +856,34 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               )}
             </div>
           ) : subTab === 'input' ? (
+            /* SUB TAB 1: UNIFIED INPUT NILAI PH (PH1–PH15) & PC (PC1–PC15) */
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              {/* Header & PH1-PH15 Column Selector */}
-              <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 space-y-4">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-                      Input Nilai Setelah Pelajaran Berakhir
-                    </p>
-                    <h3 className="text-lg font-bold text-slate-800 mt-0.5">
-                      {activeSubject.namaMapel} · {selectedPh}
-                    </h3>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isSavingScores || filteredStudents.length === 0}
-                    onClick={() => void handleSavePhScores()}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
-                  >
-                    <Save size={16} />
-                    <span>{isSavingScores ? 'Menyimpan...' : `Simpan Nilai ${selectedPh}`}</span>
-                  </button>
-                </div>
-
-                {/* PH1 - PH15 Selector Grid */}
+              <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 mb-2">
-                    Pilih Kolom Penilaian Harian (PH1–PH15):
+                  <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
+                    Input Nilai Harian &amp; Catatan
                   </p>
-                  <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-15 gap-1.5">
-                    {PH_COLUMNS.map((ph) => {
-                      const isSelected = selectedPh === ph;
-                      const filled = getPhFilledCount(activeSubject, ph);
-                      return (
-                        <button
-                          key={ph}
-                          type="button"
-                          onClick={() => setSelectedPh(ph)}
-                          className={`relative px-2 py-1.5 rounded-lg text-xs font-bold border transition-all tabular-nums ${
-                            isSelected
-                              ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
-                              : filled > 0
-                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                          }`}
-                          title={
-                            filled > 0
-                              ? `${ph}: ${filled} siswa sudah dinilai`
-                              : `${ph}: Belum ada nilai`
-                          }
-                        >
-                          <span>{ph}</span>
-                          {filled > 0 && !isSelected && (
-                            <span className="block text-[9px] font-semibold text-emerald-700">
-                              {filled}✓
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <h3 className="text-lg font-bold text-slate-800 mt-0.5">
+                    {activeSubject.namaMapel} · {selectedPh} &amp; {getNoteColumnLabel(selectedNote)} (Kelas {classFilter})
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Pilih <strong>PH1–PH15</strong> atau <strong>PC1–PC15</strong> melalui dropdown pada judul kolom tabel di bawah. Saat PH diubah, PC otomatis menyesuaikan.
+                  </p>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={isSavingScores || filteredStudents.length === 0}
+                  onClick={() => void handleSaveCombinedScores()}
+                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
+                >
+                  <Save size={16} />
+                  <span>
+                    {isSavingScores
+                      ? 'Menyimpan...'
+                      : `Simpan ${selectedPh} & ${getNoteColumnLabel(selectedNote)}`}
+                  </span>
+                </button>
               </div>
 
               {/* Filter & Search Bar */}
@@ -930,7 +905,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       </button>
                     ))}
                   </div>
-                  {hasUnsavedScores && (
+                  {(hasUnsavedScores || hasUnsavedNotes) && (
                     <span className="text-xs font-medium text-amber-700">
                       Ada nilai belum disimpan
                     </span>
@@ -952,244 +927,63 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 </div>
               </div>
 
-              {/* Score Entry Table */}
+              {/* Unified Score Entry Table: NOMOR | NAMA SISWA | PH Dropdown | PC Dropdown | AKSI */}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-20">
+                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-20 align-middle">
                         NOMOR
                       </th>
-                      <th className="py-3 px-4 font-semibold border-r border-slate-200">NAMA</th>
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-24">
-                        KELAS
+                      <th className="py-3 px-4 font-semibold border-r border-slate-200 min-w-[210px] align-middle">
+                        NAMA SISWA
                       </th>
-                      <th className="py-3 px-4 font-bold text-center text-emerald-800 border-r border-slate-200 w-40">
-                        NILAI {selectedPh} (0–100)
+                      <th className="py-2.5 px-3 font-bold text-center text-emerald-900 border-r border-slate-200 w-48 bg-emerald-50/60 align-middle">
+                        <div className="flex flex-col items-center gap-1">
+                          <select
+                            value={selectedPh}
+                            onChange={(e) => handleSelectPhChange(e.target.value as PhColumnKey)}
+                            aria-label="Pilih kolom Penilaian Harian (PH1 sampai PH15)"
+                            className="w-full max-w-[160px] px-2.5 py-1.5 rounded-lg border border-emerald-400 bg-white text-emerald-900 font-bold text-xs uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-xs"
+                          >
+                            {PH_COLUMNS.map((ph) => {
+                              const filled = getPhFilledCount(activeSubject, ph);
+                              return (
+                                <option key={ph} value={ph}>
+                                  {filled > 0 ? `${ph} (${filled}✓)` : ph}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <span className="text-[10px] font-semibold text-emerald-700 normal-case tracking-normal">
+                            Nilai Harian (0–100)
+                          </span>
+                        </div>
                       </th>
-                      <th className="py-3 px-4 font-bold text-center text-slate-700 w-36">
-                        AKSI
+                      <th className="py-2.5 px-3 font-bold text-center text-teal-900 border-r border-slate-200 w-56 bg-teal-50/60 align-middle">
+                        <div className="flex flex-col items-center gap-1">
+                          <select
+                            value={selectedNote}
+                            onChange={(e) => setSelectedNote(e.target.value as NoteColumnKey)}
+                            aria-label="Pilih kolom Penilaian Catatan (PC1 sampai PC15)"
+                            className="w-full max-w-[160px] px-2.5 py-1.5 rounded-lg border border-teal-400 bg-white text-teal-900 font-bold text-xs uppercase focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer shadow-xs"
+                          >
+                            {NOTE_COLUMNS.map((col) => {
+                              const filled = getNoteFilledCount(activeSubject, col);
+                              const label = getNoteColumnLabel(col);
+                              return (
+                                <option key={col} value={col}>
+                                  {filled > 0 ? `${label} (${filled}✓)` : label}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <span className="text-[10px] font-semibold text-teal-700 normal-case tracking-normal">
+                            Nilai Catatan (80–95)
+                          </span>
+                        </div>
                       </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredStudents.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="p-8 text-center text-slate-500">
-                          Tidak ada siswa yang sesuai dengan filter kelas atau pencarian.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredStudents.map((student) => (
-                        <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-2.5 px-4 text-center font-medium text-slate-600 tabular-nums border-r border-slate-100">
-                            {student.nomor}
-                          </td>
-                          <td className="py-2.5 px-4 font-medium text-slate-800 border-r border-slate-100">
-                            {student.nama}
-                          </td>
-                          <td className="py-2.5 px-4 text-center font-semibold text-slate-600 border-r border-slate-100">
-                            {student.kelas}
-                          </td>
-                          <td className="py-2 px-4 text-center border-r border-slate-100">
-                            <input
-                              id={`ph-input-${student.id}`}
-                              type="text"
-                              inputMode="decimal"
-                              value={draftInputs[student.id] ?? ''}
-                              onChange={(e) => handleScoreInputChange(student.id, e.target.value)}
-                              placeholder="—"
-                              aria-label={`Nilai ${selectedPh} untuk ${student.nama}`}
-                              className="w-24 px-3 py-1.5 text-center font-bold text-slate-800 border border-slate-300 rounded-lg text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                            />
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleFocusPhInput(student.id)}
-                                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700 hover:border-emerald-300 transition-colors flex items-center gap-1 shadow-xs"
-                                title={`Edit nilai ${selectedPh} untuk ${student.nama}`}
-                              >
-                                <Edit3 size={13} />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  !draftInputs[student.id] &&
-                                  !activeSubject.scores?.[student.id]?.[selectedPh]
-                                }
-                                onClick={() =>
-                                  setDeletingScoreItem({
-                                    type: 'ph',
-                                    studentId: student.id,
-                                    studentName: student.nama,
-                                    ph: selectedPh,
-                                  })
-                                }
-                                className="px-2.5 py-1 text-xs font-semibold rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1 shadow-xs"
-                                title={`Hapus nilai ${selectedPh} untuk ${student.nama}`}
-                              >
-                                <Trash2 size={13} />
-                                <span>Hapus</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Bottom Save Footer */}
-              <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">
-                  Nilai yang disimpan langsung masuk ke tabel <strong>Rekap Nilai (PH1–PH15)</strong>.
-                </span>
-                <button
-                  type="button"
-                  disabled={isSavingScores || filteredStudents.length === 0}
-                  onClick={() => void handleSavePhScores()}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
-                >
-                  <Save size={16} />
-                  <span>{isSavingScores ? 'Menyimpan...' : `Simpan Nilai ${selectedPh}`}</span>
-                </button>
-              </div>
-            </div>
-          ) : subTab === 'catatan' ? (
-            /* SUB TAB 2: INPUT NILAI BUKU CATATAN SISWA (C1–C15) */
-            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 space-y-4">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-                      Input Nilai Catatan Siswa (Rentang 80–95)
-                    </p>
-                    <h3 className="text-lg font-bold text-slate-800 mt-0.5">
-                      {activeSubject.namaMapel} · {selectedNote} (Kelas {classFilter})
-                    </h3>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isSavingNotes || filteredStudents.length === 0}
-                    onClick={() => void handleSaveNoteScores()}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
-                  >
-                    <Save size={16} />
-                    <span>{isSavingNotes ? 'Menyimpan...' : `Simpan Nilai ${selectedNote}`}</span>
-                  </button>
-                </div>
-
-                {/* C1 - C15 Selector Grid */}
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 mb-2">
-                    Pilih Kolom Penilaian Catatan (C1–C15):
-                  </p>
-                  <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-15 gap-1.5">
-                    {NOTE_COLUMNS.map((col) => {
-                      const isSelected = selectedNote === col;
-                      const filled = getNoteFilledCount(activeSubject, col);
-                      return (
-                        <button
-                          key={col}
-                          type="button"
-                          onClick={() => setSelectedNote(col)}
-                          className={`relative px-2 py-1.5 rounded-lg text-xs font-bold border transition-all tabular-nums ${
-                            isSelected
-                              ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
-                              : filled > 0
-                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                          }`}
-                          title={
-                            filled > 0
-                              ? `${col}: ${filled} siswa sudah dinilai`
-                              : `${col}: Belum ada nilai`
-                          }
-                        >
-                          <span>{col}</span>
-                          {filled > 0 && !isSelected && (
-                            <span className="block text-[9px] font-semibold text-emerald-700">
-                              {filled}✓
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-3 text-xs text-emerald-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <p>
-                    <strong>Petunjuk Penilaian:</strong> Masukkan nilai <strong>{selectedNote} (rentang 80–95)</strong> untuk setiap siswa. Jika ada catatan yang kosong, hanya bagian yang memiliki data saja yang akan dihitung rata-ratanya pada <strong>Rekap Nilai</strong>.
-                  </p>
-                  <span className="text-[11px] text-emerald-700 bg-white/80 border border-emerald-300 px-2 py-0.5 rounded font-semibold whitespace-nowrap">
-                    Rentang: 80 – 95
-                  </span>
-                </div>
-              </div>
-
-              {/* Filter & Search Bar */}
-              <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="inline-flex p-1 bg-slate-100 rounded-lg w-fit">
-                    {(['VII', 'VIII', 'IX'] as const).map((grade) => (
-                      <button
-                        key={grade}
-                        type="button"
-                        onClick={() => setClassFilter(grade)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                          classFilter === grade
-                            ? 'bg-white text-emerald-800 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {`Kelas ${grade}`}
-                      </button>
-                    ))}
-                  </div>
-                  {hasUnsavedNotes && (
-                    <span className="text-xs font-medium text-amber-700">
-                      Ada nilai catatan belum disimpan
-                    </span>
-                  )}
-                </div>
-
-                <div className="relative w-full md:w-64">
-                  <Search
-                    size={16}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari nama atau nomor siswa..."
-                    className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-              </div>
-
-              {/* Penilaian Catatan Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-20">
-                        NOMOR
-                      </th>
-                      <th className="py-3 px-4 font-semibold border-r border-slate-200">NAMA SISWA</th>
-                      <th className="py-3 px-4 font-semibold text-center border-r border-slate-200 w-24">
-                        KELAS
-                      </th>
-                      <th className="py-3 px-4 font-bold text-center text-emerald-800 border-r border-slate-200 w-56">
-                        NILAI {selectedNote} (80–95)
-                      </th>
-                      <th className="py-3 px-4 font-bold text-center text-slate-700 w-36">
+                      <th className="py-3 px-4 font-bold text-center text-slate-700 w-36 align-middle">
                         AKSI
                       </th>
                     </tr>
@@ -1203,13 +997,17 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       </tr>
                     ) : (
                       filteredStudents.map((student) => {
-                        const currentVal = draftNoteInputs[student.id] ?? '';
-                        const savedVal = getStudentNoteScore(
+                        const phDraft = draftInputs[student.id] ?? '';
+                        const savedPh = activeSubject.scores?.[student.id]?.[selectedPh];
+                        const hasPh = phDraft !== '' || (savedPh !== undefined && savedPh !== null);
+
+                        const pcDraft = draftNoteInputs[student.id] ?? '';
+                        const savedPc = getStudentNoteScore(
                           activeSubject.notes?.[student.id],
                           selectedNote
                         );
-                        const hasScore =
-                          currentVal !== '' || (savedVal !== undefined && savedVal !== null);
+                        const hasPc = pcDraft !== '' || (savedPc !== undefined && savedPc !== null);
+                        const pcLabel = getNoteColumnLabel(selectedNote);
 
                         return (
                           <tr key={student.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1219,29 +1017,39 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                             <td className="py-2.5 px-4 font-medium text-slate-800 border-r border-slate-100">
                               {student.nama}
                             </td>
-                            <td className="py-2.5 px-4 text-center font-semibold text-slate-600 border-r border-slate-100">
-                              {student.kelas}
+
+                            {/* Input PH */}
+                            <td className="py-2 px-3 text-center border-r border-slate-100 bg-emerald-50/20">
+                              <input
+                                id={`ph-input-${student.id}`}
+                                type="text"
+                                inputMode="decimal"
+                                value={phDraft}
+                                onChange={(e) => handleScoreInputChange(student.id, e.target.value)}
+                                placeholder="0–100"
+                                aria-label={`Nilai ${selectedPh} untuk ${student.nama}`}
+                                className="w-24 px-3 py-1.5 text-center font-bold text-slate-800 bg-white border border-slate-300 rounded-lg text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                              />
                             </td>
 
-                            {/* NILAI CATATAN & PRESETS */}
-                            <td className="py-2 px-4 text-center border-r border-slate-100">
-                              <div className="flex flex-col items-center gap-1.5">
+                            {/* Input PC */}
+                            <td className="py-2 px-3 text-center border-r border-slate-100 bg-teal-50/20">
+                              <div className="flex flex-col items-center gap-1">
                                 <input
                                   id={`note-input-${student.id}`}
                                   type="text"
                                   inputMode="decimal"
                                   maxLength={5}
-                                  value={currentVal}
+                                  value={pcDraft}
                                   onChange={(e) =>
                                     handleNoteScoreInputChange(student.id, e.target.value)
                                   }
                                   placeholder="80–95"
-                                  aria-label={`Nilai Catatan ${selectedNote} untuk ${student.nama}`}
-                                  className={`w-28 px-3 py-1.5 text-center font-bold text-slate-800 rounded-lg text-sm tabular-nums border transition-all focus:outline-none focus:ring-2 ${
-                                    currentVal &&
-                                    (Number(currentVal) < 80 || Number(currentVal) > 95)
+                                  aria-label={`Nilai ${pcLabel} untuk ${student.nama}`}
+                                  className={`w-24 px-3 py-1.5 text-center font-bold text-slate-800 rounded-lg text-sm tabular-nums border transition-all focus:outline-none focus:ring-2 ${
+                                    pcDraft && (Number(pcDraft) < 80 || Number(pcDraft) > 95)
                                       ? 'border-amber-400 bg-amber-50/60 text-amber-900 focus:ring-amber-400'
-                                      : 'border-slate-300 bg-white focus:border-emerald-500 focus:ring-emerald-500'
+                                      : 'border-slate-300 bg-white focus:border-teal-500 focus:ring-teal-500'
                                   }`}
                                 />
                                 <div className="flex items-center gap-1">
@@ -1251,8 +1059,8 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                                       type="button"
                                       onClick={() => handleSetNotePreset(student.id, preset)}
                                       className={`text-[10px] px-1.5 py-0.5 rounded font-bold transition-colors ${
-                                        currentVal === String(preset)
-                                          ? 'bg-emerald-700 text-white'
+                                        pcDraft === String(preset)
+                                          ? 'bg-teal-700 text-white'
                                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                       }`}
                                       title={`Pilih ${preset}`}
@@ -1269,26 +1077,26 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                               <div className="flex items-center justify-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleFocusNoteInput(student.id)}
+                                  onClick={() => handleFocusRowInput(student.id)}
                                   className="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700 hover:border-emerald-300 transition-colors flex items-center gap-1 shadow-xs"
-                                  title={`Edit nilai Catatan ${selectedNote} untuk ${student.nama}`}
+                                  title={`Edit nilai ${selectedPh} & ${pcLabel} untuk ${student.nama}`}
                                 >
                                   <Edit3 size={13} />
                                   <span>Edit</span>
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={!hasScore}
+                                  disabled={!hasPh && !hasPc}
                                   onClick={() =>
                                     setDeletingScoreItem({
-                                      type: 'catatan',
                                       studentId: student.id,
                                       studentName: student.nama,
-                                      noteCol: selectedNote,
+                                      ph: hasPh ? selectedPh : undefined,
+                                      noteCol: hasPc ? selectedNote : undefined,
                                     })
                                   }
                                   className="px-2.5 py-1 text-xs font-semibold rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1 shadow-xs"
-                                  title={`Hapus nilai Catatan ${selectedNote} untuk ${student.nama}`}
+                                  title={`Hapus nilai ${selectedPh}${hasPc ? ` & ${pcLabel}` : ''} untuk ${student.nama}`}
                                 >
                                   <Trash2 size={13} />
                                   <span>Hapus</span>
@@ -1306,29 +1114,33 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
               {/* Bottom Save Footer */}
               <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <span className="text-xs text-slate-500">
-                  Nilai yang disimpan langsung masuk ke tabel <strong>Rekap Nilai &amp; Catatan</strong>. Nilai yang kosong tidak akan dihitung dalam rata-rata nilai akhir.
+                  Nilai yang disimpan otomatis digabung (rata-rata <strong>PH &amp; PC</strong>) ke kolom <strong>PH1–PH15</strong> pada tabel Rekap Nilai &amp; unduhan Excel.
                 </span>
                 <button
                   type="button"
-                  disabled={isSavingNotes || filteredStudents.length === 0}
-                  onClick={() => void handleSaveNoteScores()}
+                  disabled={isSavingScores || filteredStudents.length === 0}
+                  onClick={() => void handleSaveCombinedScores()}
                   className="w-full sm:w-auto px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm disabled:opacity-50"
                 >
                   <Save size={16} />
-                  <span>{isSavingNotes ? 'Menyimpan...' : `Simpan Nilai ${selectedNote}`}</span>
+                  <span>
+                    {isSavingScores
+                      ? 'Menyimpan...'
+                      : `Simpan ${selectedPh} & ${getNoteColumnLabel(selectedNote)}`}
+                  </span>
                 </button>
               </div>
             </div>
           ) : (
-            /* SUB TAB 3: REKAP NILAI & CATATAN SPREADSHEET STYLE */
+            /* SUB TAB 2: REKAP NILAI (NOMOR | NAMA | PH1..PH15) */
             <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-slate-800">
-                    Rekap Penilaian Harian &amp; Catatan · {activeSubject.namaMapel}
+                    Rekap Nilai Akhir · {activeSubject.namaMapel}
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Klik judul kolom <strong>PH1–PH15</strong> atau <strong>C1–C15</strong> untuk mengedit nilai tersebut. Nilai rata-rata akhir merupakan gabungan nilai harian dan catatan yang terisi.
+                    Setiap kolom <strong>PH1–PH15</strong> berisi nilai akhir rata-rata dari pasangan nilai harian (PH) dan nilai catatan (PC). Jika salah satu kosong, otomatis menggunakan nilai yang terisi.
                   </p>
                 </div>
 
@@ -1377,7 +1189,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                 </div>
               </div>
 
-              {/* Crisp Grid Table: NOMOR | NAMA | PH1..PH15 | C1..C15 | RATA-RATA NILAI */}
+              {/* Crisp Grid Table: NOMOR | NAMA | PH1..PH15 */}
               <div className="overflow-x-auto p-3 sm:p-4">
                 <table className="w-full border-collapse border border-slate-400 text-sm bg-white">
                   <thead>
@@ -1391,51 +1203,29 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       {PH_COLUMNS.map((ph) => (
                         <th
                           key={ph}
-                          className="py-2 px-2 text-center border border-slate-400 min-w-[54px] whitespace-nowrap"
+                          className="py-2 px-2 text-center border border-slate-400 min-w-[58px] whitespace-nowrap"
                         >
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedPh(ph);
+                              setSelectedNote(getPairedNoteColumnForPh(ph));
                               setSubTab('input');
                             }}
                             className="w-full font-bold text-slate-900 hover:text-emerald-700 transition-colors"
-                            title={`Input atau edit nilai ${ph}`}
+                            title={`Input atau edit nilai ${ph} & P${getPairedNoteColumnForPh(ph)}`}
                           >
                             {ph}
                           </button>
                         </th>
                       ))}
-                      {NOTE_COLUMNS.map((col) => (
-                        <th
-                          key={col}
-                          className="py-2 px-2 text-center border border-slate-400 min-w-[54px] whitespace-nowrap bg-emerald-50/50"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedNote(col);
-                              setSubTab('catatan');
-                            }}
-                            className="w-full font-bold text-emerald-950 hover:text-emerald-700 transition-colors"
-                            title={`Input atau edit nilai Catatan ${col}`}
-                          >
-                            {col}
-                          </button>
-                        </th>
-                      ))}
-                      <th className="py-2 px-3 text-center border border-slate-400 min-w-[130px] whitespace-nowrap bg-emerald-100/80">
-                        <span className="font-black text-emerald-950">
-                          RATA-RATA NILAI (NILAI ASLI)
-                        </span>
-                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredStudents.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={33}
+                          colSpan={17}
                           className="p-8 text-center text-slate-500 border border-slate-400"
                         >
                           Tidak ada siswa yang sesuai dengan filter atau pencarian.
@@ -1445,10 +1235,6 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                       filteredStudents.map((student) => {
                         const studentScores = activeSubject.scores?.[student.id] || {};
                         const studentNotes = activeSubject.notes?.[student.id];
-                        const combinedAvg = calculateCombinedStudentAverage(
-                          studentScores,
-                          studentNotes
-                        );
 
                         return (
                           <tr key={student.id} className="hover:bg-emerald-50/40 transition-colors">
@@ -1458,38 +1244,26 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                             <td className="py-1.5 px-3 text-left text-slate-900 font-medium border border-slate-400 whitespace-nowrap sticky left-0 bg-white z-[1]">
                               {student.nama}
                             </td>
-                            {PH_COLUMNS.map((ph) => {
-                              const val = studentScores[ph];
+                            {PH_COLUMNS.map((ph, idx) => {
+                              const noteCol = NOTE_COLUMNS[idx];
+                              const phVal = studentScores[ph];
+                              const noteVal = getStudentNoteScore(studentNotes, noteCol);
+                              const pairedAvg = calculatePairedPhNoteScore(phVal, noteVal);
+                              const tooltip =
+                                pairedAvg !== null
+                                  ? `${ph}: ${phVal ?? '—'} | ${getNoteColumnLabel(noteCol)}: ${noteVal ?? '—'} → Nilai Akhir: ${pairedAvg}`
+                                  : undefined;
+
                               return (
                                 <td
                                   key={ph}
-                                  className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400"
+                                  title={tooltip}
+                                  className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400 font-medium"
                                 >
-                                  {val !== undefined && val !== null ? val : ''}
+                                  {pairedAvg !== null ? pairedAvg : ''}
                                 </td>
                               );
                             })}
-                            {NOTE_COLUMNS.map((col) => {
-                              const noteVal = getStudentNoteScore(studentNotes, col);
-                              return (
-                                <td
-                                  key={col}
-                                  className="py-1.5 px-2 text-center text-slate-800 tabular-nums border border-slate-400 bg-emerald-50/20"
-                                >
-                                  {noteVal !== undefined && noteVal !== null ? noteVal : ''}
-                                </td>
-                              );
-                            })}
-                            {/* RATA-RATA NILAI GABUNGAN (NILAI ASLI) */}
-                            <td className="py-1.5 px-2 text-center font-bold text-emerald-900 bg-emerald-100/60 tabular-nums border border-slate-400">
-                              {combinedAvg !== null ? (
-                                <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-700 text-white text-xs font-black shadow-xs">
-                                  {combinedAvg}
-                                </span>
-                              ) : (
-                                ''
-                              )}
-                            </td>
                           </tr>
                         );
                       })
@@ -1581,21 +1355,23 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
       )}
 
       {/* Delete Score / Note Confirmation Modal */}
-      {deletingScoreItem && (
+      {deletingScoreItem && (() => {
+        const labels = [
+          deletingScoreItem.ph,
+          deletingScoreItem.noteCol ? getNoteColumnLabel(deletingScoreItem.noteCol) : undefined,
+        ].filter(Boolean) as string[];
+        const labelText = labels.join(' & ');
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl border border-slate-200">
             <h3 className="text-lg font-bold text-slate-800 mb-2">
-              Hapus{' '}
-              {deletingScoreItem.type === 'ph'
-                ? `Nilai ${deletingScoreItem.ph}`
-                : `Nilai Catatan ${deletingScoreItem.noteCol}`}
+              Hapus Nilai {labelText}
             </h3>
             <p className="text-sm text-slate-600 mb-6 leading-relaxed">
               Yakin ingin menghapus{' '}
               <span className="font-semibold text-slate-800">
-                {deletingScoreItem.type === 'ph'
-                  ? `nilai ${deletingScoreItem.ph}`
-                  : `nilai catatan ${deletingScoreItem.noteCol}`}
+                nilai {labelText}
               </span>{' '}
               untuk siswa <strong className="text-slate-900">{deletingScoreItem.studentName}</strong>?
             </p>
@@ -1619,7 +1395,8 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

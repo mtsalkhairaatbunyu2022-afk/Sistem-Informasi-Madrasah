@@ -143,6 +143,34 @@ export function calculateNoteAverage(note?: StudentNoteAssessment | null): numbe
   return Math.round((sum / values.length) * 10) / 10;
 }
 
+export function getNoteColumnLabel(col: NoteColumnKey): string {
+  return col.startsWith('C') ? `P${col}` : col;
+}
+
+export function getPairedNoteColumnForPh(ph: PhColumnKey): NoteColumnKey {
+  const index = PH_COLUMNS.indexOf(ph);
+  return index >= 0 ? NOTE_COLUMNS[index] : NOTE_COLUMNS[0];
+}
+
+export function calculatePairedPhNoteScore(
+  phVal?: number | null,
+  noteVal?: number | null
+): number | null {
+  const hasPh = typeof phVal === 'number' && Number.isFinite(phVal);
+  const hasNote = typeof noteVal === 'number' && Number.isFinite(noteVal);
+
+  if (hasPh && hasNote) {
+    return Math.round(((phVal + noteVal) / 2) * 10) / 10;
+  }
+  if (hasPh) {
+    return phVal;
+  }
+  if (hasNote) {
+    return noteVal;
+  }
+  return null;
+}
+
 export function calculateCombinedStudentAverage(
   phScores: StudentPhScores | undefined | null,
   noteScores: StudentNoteAssessment | undefined | null

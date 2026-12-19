@@ -1,7 +1,7 @@
 import * as ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import {
-  calculateCombinedStudentAverage,
+  calculatePairedPhNoteScore,
   getStudentNoteScore,
   NOTE_COLUMNS,
   PH_COLUMNS,
@@ -25,18 +25,12 @@ export async function exportAssessmentRecapToExcel(
 
   worksheet.columns = [
     { header: 'NOMOR', key: 'nomor', width: 9 },
-    { header: 'NAMA', key: 'nama', width: 30 },
+    { header: 'NAMA', key: 'nama', width: 32 },
     ...PH_COLUMNS.map((ph) => ({
       header: ph,
       key: ph.toLowerCase(),
-      width: 8,
+      width: 9,
     })),
-    ...NOTE_COLUMNS.map((col) => ({
-      header: col,
-      key: col.toLowerCase(),
-      width: 8,
-    })),
-    { header: 'RATA-RATA NILAI', key: 'rataRata', width: 18 },
   ];
 
   const thinBlackBorder: Partial<ExcelJS.Borders> = {
@@ -57,24 +51,18 @@ export async function exportAssessmentRecapToExcel(
   sortStudentsByClassAndNomor(students).forEach((student) => {
     const studentScores = subject.scores?.[student.id] || {};
     const studentNotes = subject.notes?.[student.id];
-    const combinedAvg = calculateCombinedStudentAverage(studentScores, studentNotes);
 
     const rowValues: Record<string, string | number> = {
       nomor: student.nomor,
       nama: student.nama,
     };
 
-    PH_COLUMNS.forEach((ph) => {
-      const val = studentScores[ph];
-      rowValues[ph.toLowerCase()] = val !== undefined && val !== null ? val : '';
+    PH_COLUMNS.forEach((ph, idx) => {
+      const phVal = studentScores[ph];
+      const noteVal = getStudentNoteScore(studentNotes, NOTE_COLUMNS[idx]);
+      const pairedAvg = calculatePairedPhNoteScore(phVal, noteVal);
+      rowValues[ph.toLowerCase()] = pairedAvg !== null ? pairedAvg : '';
     });
-
-    NOTE_COLUMNS.forEach((col) => {
-      const val = getStudentNoteScore(studentNotes, col);
-      rowValues[col.toLowerCase()] = val !== undefined && val !== null ? val : '';
-    });
-
-    rowValues.rataRata = combinedAvg !== null ? combinedAvg : '';
 
     const row = worksheet.addRow(rowValues);
     row.height = 20;
@@ -83,7 +71,6 @@ export async function exportAssessmentRecapToExcel(
       cell.font = {
         size: 11,
         color: { argb: 'FF0F172A' },
-        bold: colNumber === worksheet.columns.length,
       };
       cell.alignment = {
         vertical: 'middle',
