@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Camera, Image as ImageIcon, X, Save } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Camera, Image as ImageIcon, X, Save, SwitchCamera, Loader2 } from 'lucide-react';
 import { Asset } from '../types';
 
 const KATEGORI_OPTIONS = [
@@ -108,8 +108,16 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
 
   const [imagePreview, setImagePreview] = useState<string | null>(initialData?.gambar || null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isCameraStarting, setIsCameraStarting] = useState(false);
+  const [isCameraReady, setIsCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [streamTick, setStreamTick] = useState(0);
   const streamRef = useRef<MediaStream | null>(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isAlokasiOpen, setIsAlokasiOpen] = useState(false);
   const alokasiRef = useRef<HTMLDivElement>(null);
@@ -225,87 +233,295 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
           canvas.width = Math.max(1, width);
           canvas.height = Math.max(1, height);
           const ctx = canvas.getContext('2d');
-          if (!ctx) return sourceDataUrl;
+          if (!ctx) return '';
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           return canvas.toDataURL('image/jpeg', quality);
         };
 
         let result = renderAt(720, 0.72);
-        if (result.length > 180000) {
+        if (!result || result.length > 180000) {
           result = renderAt(540, 0.6);
         }
-        if (result.length > 220000) {
+        if (!result || result.length > 220000) {
           result = renderAt(400, 0.5);
         }
-        resolve(result.length <= 240000 ? result : '');
+        if (!result || result.length > 240000) {
+          result = renderAt(320, 0.45);
+        }
+        resolve(result && result.length <= 250000 ? result : '');
       };
       img.onerror = () => resolve('');
       img.src = sourceDataUrl;
     });
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const raw = reader.result as string;
-        const compressed = await compressImageDataUrl(raw);
-        if (!compressed) {
-          setError('Ukuran gambar terlalu besar untuk disimpan. Silakan pilih gambar lain.');
+  const compressImageBlob = async (blob: Blob): Promise<string> => {
+    // Use object URL to avoid loading huge multi-MB mobile camera files into a base64 string first
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      return await compressImageDataUrl(objectUrl);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
+  const processSelectedFile = async (file: File) => {
+    setError(null);
+    setCameraError(null);
+    setIsProcessingImage(true);
+    try {
+      const compressed = await compressImageBlob(file);
+      if (!compressed) {
+        // Fallback to FileReader if object URL decoding fails on older WebViews
+        const raw = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+          reader.readAsDataURL(file);
+        });
+        const retryCompressed = raw ? await compressImageDataUrl(raw) : '';
+        if (!retryCompressed) {
+          setError('Gagal memproses foto. Silakan coba foto ulang atau pilih gambar lain.');
           return;
         }
-        setImagePreview(compressed);
-        setFormData((prev) => ({ ...prev, gambar: compressed }));
-      };
-      reader.readAsDataURL(file);
+        setImagePreview(retryCompressed);
+        setFormData((prev) => ({ ...prev, gambar: retryCompressed }));
+        return;
+      }
+      setImagePreview(compressed);
+      setFormData((prev) => ({ ...prev, gambar: compressed }));
+    } catch {
+      setError('Gagal memproses file gambar. Silakan coba kembali.');
+    } finally {
+      setIsProcessingImage(false);
     }
   };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset value immediately so selecting/retaking the same photo triggers onChange again
+    e.target.value = '';
+    if (file) {
+      void processSelectedFile(file);
+    }
+  };
+
+  const stopCameraTracks = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const closeCamera = useCallback(() => {
+    stopCameraTracks();
+    setIsCameraReady(false);
+    setIsCameraStarting(false);
+    setCameraError(null);
+    setIsCameraOpen(false);
+  }, [stopCameraTracks]);
+
+  const startCameraStream = useCallback(
+    async (preferredFacing: 'environment' | 'user') => {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        return {
+          ok: false as const,
+          reason: 'unsupported' as const,
+          message:
+            'Browser/aplikasi tidak mendukung kamera langsung. Gunakan tombol "Kamera HP" untuk memotret langsung.',
+        };
+      }
+
+      stopCameraTracks();
+
+      const constraintCandidates: MediaStreamConstraints[] = [
+        {
+          video: {
+            facingMode: { ideal: preferredFacing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        },
+        {
+          video: { facingMode: preferredFacing },
+          audio: false,
+        },
+        {
+          video: true,
+          audio: false,
+        },
+      ];
+
+      let lastError: unknown = null;
+      for (const constraints of constraintCandidates) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          streamRef.current = stream;
+          return { ok: true as const, stream };
+        } catch (err) {
+          lastError = err;
+          const name = (err as { name?: string })?.name || '';
+          // Stop retrying if permission was explicitly denied or context is insecure
+          if (
+            name === 'NotAllowedError' ||
+            name === 'PermissionDeniedError' ||
+            name === 'SecurityError'
+          ) {
+            break;
+          }
+        }
+      }
+
+      const errName = (lastError as { name?: string })?.name || '';
+      const errMsg = (lastError as Error)?.message || '';
+      let message = 'Gagal mengakses kamera.';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        message =
+          'Izin kamera ditolak. Aktifkan izin kamera pada pengaturan HP/browser untuk aplikasi ini, atau gunakan tombol "Kamera HP".';
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        message = 'Kamera tidak ditemukan pada perangkat ini. Gunakan tombol "Kamera HP" atau "Upload File".';
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        message =
+          'Kamera sedang dipakai aplikasi lain. Tutup aplikasi lain yang memakai kamera, atau gunakan tombol "Kamera HP".';
+      } else if (errName === 'SecurityError') {
+        message = 'Akses kamera memerlukan koneksi HTTPS aman. Gunakan tombol "Kamera HP".';
+      } else if (errMsg) {
+        message = `Gagal mengakses kamera: ${errMsg}. Anda tetap bisa memakai tombol "Kamera HP".`;
+      }
+
+      return { ok: false as const, reason: errName || 'error', message };
+    },
+    [stopCameraTracks]
+  );
+
+  // Attach the active MediaStream after the <video> modal element mounts
+  useEffect(() => {
+    if (!isCameraOpen) return;
+    const videoEl = videoRef.current;
+    const stream = streamRef.current;
+    if (!videoEl || !stream) return;
+
+    let cancelled = false;
+    videoEl.srcObject = stream;
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (!cancelled && videoEl.videoWidth > 0) {
+            setIsCameraReady(true);
+          }
+        })
+        .catch(() => {
+          // Some mobile browsers wait for onLoadedMetadata before play succeeds
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isCameraOpen, streamTick]);
 
   const openCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-      setIsCameraOpen(true);
-    } catch (err) {
-      setError('Gagal mengakses kamera: ' + (err as Error).message);
+    setError(null);
+    setCameraError(null);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      // Directly open native mobile camera when live preview API is unavailable in standalone WebView
+      cameraInputRef.current?.click();
+      return;
+    }
+
+    setIsCameraOpen(true);
+    setIsCameraReady(false);
+    setIsCameraStarting(true);
+
+    const result = await startCameraStream(facingMode);
+    setIsCameraStarting(false);
+
+    if (result.ok) {
+      setStreamTick((t) => t + 1);
+    } else {
+      setCameraError(result.message);
+      setError(result.message);
     }
   };
 
-  const closeCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
+  const switchCamera = async () => {
+    const nextFacing: 'environment' | 'user' =
+      facingMode === 'environment' ? 'user' : 'environment';
+    setFacingMode(nextFacing);
+    setCameraError(null);
+    setIsCameraReady(false);
+    setIsCameraStarting(true);
+
+    const result = await startCameraStream(nextFacing);
+    setIsCameraStarting(false);
+
+    if (result.ok) {
+      setStreamTick((t) => t + 1);
+    } else {
+      setCameraError(result.message);
     }
-    setIsCameraOpen(false);
+  };
+
+  const openNativeCamera = () => {
+    closeCamera();
+    cameraInputRef.current?.click();
   };
 
   const captureImage = async () => {
-    if (videoRef.current) {
-      const canvas = document.createElement('canvas');
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(videoRef.current, 0, 0);
-        const rawDataUrl = canvas.toDataURL('image/jpeg', 0.8);
-        const compressed = await compressImageDataUrl(rawDataUrl);
-        if (compressed) {
-          setImagePreview(compressed);
-          setFormData((prev) => ({ ...prev, gambar: compressed }));
-        }
-        closeCamera();
-      }
+    const videoEl = videoRef.current;
+    if (!videoEl || videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+      setCameraError('Kamera belum siap. Tunggu sebentar hingga gambar muncul, atau gunakan "Kamera HP".');
+      return;
     }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setCameraError('Gagal mengambil gambar dari kamera. Silakan coba tombol "Kamera HP".');
+      return;
+    }
+
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    const rawDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const compressed = await compressImageDataUrl(rawDataUrl);
+    if (!compressed) {
+      setCameraError('Gagal menyimpan hasil foto. Silakan coba lagi atau gunakan "Kamera HP".');
+      return;
+    }
+
+    setImagePreview(compressed);
+    setFormData((prev) => ({ ...prev, gambar: compressed }));
+    setError(null);
+    closeCamera();
   };
 
   useEffect(() => {
     return () => {
-      closeCamera(); // Cleanup on unmount
+      stopCameraTracks();
     };
-  }, []);
+  }, [stopCameraTracks]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -618,35 +834,167 @@ export default function AddAssetForm({ onSave, initialData, onCancel }: Props) {
             {imagePreview ? (
               <div className="relative">
                 <img src={imagePreview} alt="Preview" className="w-32 h-32 object-cover rounded-lg border border-slate-200" />
-                <button type="button" onClick={() => { setImagePreview(null); setFormData({ ...formData, gambar: '' }); }} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImagePreview(null);
+                    setFormData((prev) => ({ ...prev, gambar: '' }));
+                    setError(null);
+                  }}
+                  className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                  aria-label="Hapus gambar"
+                >
                   <X size={16} />
                 </button>
               </div>
             ) : (
               <div className="w-32 h-32 bg-slate-100 rounded-lg border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400">
-                <ImageIcon size={32} />
+                {isProcessingImage ? <Loader2 size={28} className="animate-spin text-emerald-600" /> : <ImageIcon size={32} />}
               </div>
             )}
-            
-            <div className="flex flex-col gap-2">
-              <label className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700">
-                <ImageIcon size={18} /> Upload File
-                <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
-              </label>
-              <button type="button" onClick={openCamera} className="flex items-center gap-2 px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition-colors text-sm font-medium">
-                <Camera size={18} /> Ambil Foto
-              </button>
+
+            <div className="flex flex-col gap-2 w-full sm:w-auto">
+              {/* Hidden native mobile camera input (reliable fallback for installed Android/iOS PWAs) */}
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isProcessingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700 disabled:opacity-60"
+                >
+                  <ImageIcon size={18} /> Upload File
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingImage}
+                  onClick={openNativeCamera}
+                  className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 transition-colors text-sm font-medium disabled:opacity-60"
+                >
+                  <Camera size={18} /> Kamera HP
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingImage}
+                  onClick={() => void openCamera()}
+                  className="flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition-colors text-sm font-medium disabled:opacity-60"
+                >
+                  <Camera size={18} /> Ambil Foto (Preview)
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Pada HP, gunakan <strong>Kamera HP</strong> jika pratinjau kamera langsung dibatasi oleh izin perangkat.
+              </p>
             </div>
           </div>
 
-          {/* Camera Modal */}
+          {/* Live Camera Modal */}
           {isCameraOpen && (
-            <div className="fixed inset-0 z-50 bg-black bg-opacity-90 flex flex-col items-center justify-center p-4">
-              <div className="relative w-full max-w-md bg-black rounded-xl overflow-hidden">
-                <video ref={videoRef} autoPlay playsInline className="w-full h-auto" />
-                <div className="absolute bottom-0 left-0 right-0 p-4 flex justify-between bg-gradient-to-t from-black to-transparent">
-                  <button type="button" onClick={closeCamera} className="px-4 py-2 bg-slate-800 text-white rounded-lg">Batal</button>
-                  <button type="button" onClick={captureImage} className="px-4 py-2 bg-emerald-600 text-white rounded-lg flex items-center gap-2"><Camera size={18} /> Jepret</button>
+            <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4">
+              <div className="relative w-full max-w-md bg-slate-950 rounded-xl overflow-hidden border border-slate-800 shadow-2xl">
+                <div className="relative min-h-[280px] bg-black flex items-center justify-center">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    onLoadedMetadata={() => {
+                      const el = videoRef.current;
+                      if (el) {
+                        void el.play().catch(() => {});
+                        if (el.videoWidth > 0) setIsCameraReady(true);
+                      }
+                    }}
+                    onPlaying={() => {
+                      const el = videoRef.current;
+                      if (el && el.videoWidth > 0) setIsCameraReady(true);
+                    }}
+                    className={`w-full max-h-[65vh] object-contain ${isCameraReady && !cameraError ? 'block' : 'invisible absolute inset-0'}`}
+                  />
+
+                  {isCameraStarting && !cameraError && (
+                    <div className="flex flex-col items-center gap-2 text-white p-6 text-center">
+                      <Loader2 size={32} className="animate-spin text-emerald-400" />
+                      <p className="text-sm font-medium">Menyiapkan kamera...</p>
+                    </div>
+                  )}
+
+                  {!isCameraStarting && !isCameraReady && !cameraError && (
+                    <div className="flex flex-col items-center gap-2 text-slate-300 p-6 text-center">
+                      <Loader2 size={28} className="animate-spin text-emerald-400" />
+                      <p className="text-sm">Menunggu gambar kamera...</p>
+                    </div>
+                  )}
+
+                  {cameraError && (
+                    <div className="p-6 text-center space-y-4 text-white">
+                      <p className="text-sm text-red-200 leading-relaxed">{cameraError}</p>
+                      <button
+                        type="button"
+                        onClick={openNativeCamera}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"
+                      >
+                        <Camera size={18} /> Buka Kamera HP
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 flex flex-wrap items-center justify-between gap-2 bg-slate-900 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={closeCamera}
+                    className="px-3.5 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-sm font-medium"
+                  >
+                    Batal
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isCameraStarting}
+                      onClick={() => void switchCamera()}
+                      className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white rounded-lg text-sm flex items-center gap-1.5 disabled:opacity-50"
+                      title="Ganti kamera depan/belakang"
+                    >
+                      <SwitchCamera size={16} />
+                      <span className="hidden xs:inline">Ganti</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={openNativeCamera}
+                      className="px-3 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-sm font-medium"
+                      title="Gunakan aplikasi kamera bawaan HP"
+                    >
+                      Kamera HP
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!isCameraReady || Boolean(cameraError)}
+                      onClick={() => void captureImage()}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg text-sm font-semibold flex items-center gap-1.5"
+                    >
+                      <Camera size={16} /> Jepret
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
