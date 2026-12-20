@@ -45,6 +45,12 @@ export function formatIndonesianDate(dateStr: string): string {
   return `${hari}, ${day} ${bulan} ${year}`;
 }
 
+export function isSundayDate(dateStr: string): boolean {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  if (!year || !month || !day) return false;
+  return new Date(year, month - 1, day).getDay() === 0;
+}
+
 export function formatIndonesianMonthYear(year: number, monthIndex: number): string {
   return `${BULAN_INDONESIA[monthIndex]} ${year}`;
 }
@@ -165,7 +171,7 @@ export default function MiniCalendar({
           <div
             key={hari}
             className={`text-center text-[11px] font-semibold py-1 ${
-              idx === 6 ? 'text-red-500' : 'text-slate-500'
+              idx === 6 ? 'text-red-600' : 'text-slate-500'
             }`}
           >
             {hari}
@@ -191,11 +197,15 @@ export default function MiniCalendar({
               onClick={() => onSelectDate(cell.dateStr!)}
               className={`relative h-9 w-full rounded-lg text-xs font-medium tabular-nums flex flex-col items-center justify-center transition-colors ${
                 isSelected
-                  ? 'bg-emerald-700 text-white font-bold shadow-sm'
+                  ? cell.isSunday
+                    ? 'bg-red-600 text-white font-bold shadow-sm'
+                    : 'bg-emerald-700 text-white font-bold shadow-sm'
                   : isToday
-                    ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500 font-semibold hover:bg-emerald-100'
+                    ? cell.isSunday
+                      ? 'bg-red-50 text-red-700 ring-1 ring-red-500 font-semibold hover:bg-red-100'
+                      : 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500 font-semibold hover:bg-emerald-100'
                     : cell.isSunday
-                      ? 'text-red-600 hover:bg-red-50'
+                      ? 'bg-red-50/70 text-red-600 font-semibold hover:bg-red-100'
                       : 'text-slate-700 hover:bg-slate-100'
               }`}
               title={formatIndonesianDate(cell.dateStr)}
@@ -216,7 +226,11 @@ export default function MiniCalendar({
       {/* Selected Date Info in Indonesian */}
       <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
         <span className="text-slate-500">Dipilih:</span>
-        <span className="font-semibold text-emerald-800 text-right">
+        <span
+          className={`font-semibold text-right ${
+            isSundayDate(selectedDate) ? 'text-red-600' : 'text-emerald-800'
+          }`}
+        >
           {formatIndonesianDate(selectedDate)}
         </span>
       </div>

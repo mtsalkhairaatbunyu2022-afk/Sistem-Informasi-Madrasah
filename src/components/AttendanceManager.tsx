@@ -45,6 +45,7 @@ import MiniCalendar, {
   BULAN_INDONESIA,
   formatIndonesianDate,
   getTodayDateStr,
+  isSundayDate,
 } from './MiniCalendar';
 import StudentAttendanceEditModal from './StudentAttendanceEditModal';
 
@@ -374,6 +375,10 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
     });
   };
 
+  const isSelectedDateSunday = isSundayDate(selectedDate);
+  const isRecapDateSunday = isSundayDate(recapSelectedDate);
+  const isDeleteTargetSunday = isSundayDate(deleteTargetDate);
+
   const currentSubTabIndex = ATTENDANCE_SUBTABS.findIndex((t) => t.key === subTab);
   const prevSubTab = currentSubTabIndex > 0 ? ATTENDANCE_SUBTABS[currentSubTabIndex - 1] : null;
   const nextSubTab =
@@ -547,14 +552,35 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
 
           {/* Right Column: Daily Attendance Input Form + Save Button */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div
+              className={`p-4 sm:p-5 border-b flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
+                isSelectedDateSunday
+                  ? 'border-red-200 bg-red-50/70'
+                  : 'border-slate-200 bg-slate-50'
+              }`}
+            >
               <div>
-                <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
+                <p
+                  className={`text-xs font-semibold uppercase tracking-wider ${
+                    isSelectedDateSunday ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
                   Input Absensi Kelas IX · Tanggal Terpilih
                 </p>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-800 mt-0.5">
-                  {formatIndonesianDate(selectedDate)}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <h2
+                    className={`text-lg sm:text-xl font-bold ${
+                      isSelectedDateSunday ? 'text-red-600' : 'text-slate-800'
+                    }`}
+                  >
+                    {formatIndonesianDate(selectedDate)}
+                  </h2>
+                  {isSelectedDateSunday && (
+                    <span className="px-2 py-0.5 text-[11px] font-bold rounded bg-red-100 text-red-700 border border-red-200">
+                      Hari Minggu
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1 tabular-nums">
                   <span>Hadir: <strong className="text-emerald-700">{dailySummary.H}</strong></span>
                   <span aria-hidden="true">·</span>
@@ -785,7 +811,16 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">Rekap Absensi Siswa · Kelas IX</h2>
                   <p className="text-sm text-slate-500 mt-0.5">
-                    Tanggal dipilih: <strong className="text-emerald-800">{formatIndonesianDate(recapSelectedDate)}</strong> · Rekap bulan <strong>{BULAN_INDONESIA[recapMonth]} {recapYear}</strong>
+                    Tanggal dipilih:{' '}
+                    <strong className={isRecapDateSunday ? 'text-red-600' : 'text-emerald-800'}>
+                      {formatIndonesianDate(recapSelectedDate)}
+                    </strong>{' '}
+                    {isRecapDateSunday && (
+                      <span className="inline-block mr-1 px-1.5 py-0.5 text-[10px] font-bold rounded bg-red-100 text-red-700 border border-red-200 align-middle">
+                        Minggu
+                      </span>
+                    )}
+                    · Rekap bulan <strong>{BULAN_INDONESIA[recapMonth]} {recapYear}</strong>
                   </p>
                 </div>
 
@@ -934,7 +969,13 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                         <th rowSpan={2} className="py-2.5 px-3 font-semibold text-center border-r border-slate-200 w-16">NOMOR</th>
                         <th rowSpan={2} className="py-2.5 px-4 font-semibold border-r border-slate-200">NAMA</th>
                         <th rowSpan={2} className="py-2.5 px-3 font-semibold text-center border-r border-slate-200 w-20">KELAS</th>
-                        <th className="py-1.5 px-3 font-bold text-center text-slate-800 border-r border-b border-slate-200 bg-slate-200/70">
+                        <th
+                          className={`py-1.5 px-3 font-bold text-center border-r border-b border-slate-200 ${
+                            isRecapDateSunday
+                              ? 'text-red-800 bg-red-100/80'
+                              : 'text-slate-800 bg-slate-200/70'
+                          }`}
+                        >
                           STATUS TGL
                         </th>
                         <th colSpan={4} className="py-1.5 px-3 font-bold text-center text-slate-700 border-r border-b border-slate-200">
@@ -943,7 +984,13 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                         <th rowSpan={2} className="py-2.5 px-3 font-semibold text-center w-24">AKSI</th>
                       </tr>
                       <tr className="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider border-b border-slate-200">
-                        <th className="py-2 px-3 font-semibold text-center text-emerald-800 border-r border-slate-200 bg-slate-50 whitespace-nowrap tabular-nums">
+                        <th
+                          className={`py-2 px-3 font-semibold text-center border-r border-slate-200 whitespace-nowrap tabular-nums ${
+                            isRecapDateSunday
+                              ? 'text-red-700 bg-red-50'
+                              : 'text-emerald-800 bg-slate-50'
+                          }`}
+                        >
                           {recapSelectedDate.split('-').reverse().join('/')}
                         </th>
                         <th className="py-2 px-3 font-bold text-center text-emerald-700 border-r border-slate-200 w-14">H</th>
@@ -1306,6 +1353,7 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                   {recordedDatesSorted.map((dateStr) => {
                     const count = Object.keys(attendanceMap[dateStr] || {}).length;
                     const isPicked = deleteTargetDate === dateStr;
+                    const isDateSunday = isSundayDate(dateStr);
                     return (
                       <button
                         key={dateStr}
@@ -1314,10 +1362,14 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
                         className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors ${
                           isPicked
                             ? 'bg-red-50 text-red-900 font-bold'
-                            : 'bg-white hover:bg-slate-50 text-slate-700'
+                            : isDateSunday
+                              ? 'bg-red-50/40 hover:bg-red-50 text-red-600 font-medium'
+                              : 'bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <span>{formatIndonesianDate(dateStr)}</span>
+                        <span className={isDateSunday ? 'text-red-600' : undefined}>
+                          {formatIndonesianDate(dateStr)}
+                        </span>
                         <span
                           className={`px-2 py-0.5 rounded font-semibold tabular-nums ${
                             isPicked
@@ -1344,12 +1396,18 @@ export default function AttendanceManager({ students, onOpenStudentsMenu }: Prop
               {deleteTargetRecordCount > 0 ? (
                 <>
                   Seluruh <strong>{deleteTargetRecordCount} data absensi siswa</strong> pada hari{' '}
-                  <strong>{formatIndonesianDate(deleteTargetDate)}</strong> akan dihapus permanen.
+                  <strong className={isDeleteTargetSunday ? 'text-red-600' : undefined}>
+                    {formatIndonesianDate(deleteTargetDate)}
+                  </strong>{' '}
+                  akan dihapus permanen.
                 </>
               ) : (
                 <>
                   Belum ada data absensi tersimpan pada tanggal{' '}
-                  <strong>{formatIndonesianDate(deleteTargetDate)}</strong>.
+                  <strong className={isDeleteTargetSunday ? 'text-red-600' : undefined}>
+                    {formatIndonesianDate(deleteTargetDate)}
+                  </strong>
+                  .
                 </>
               )}
             </div>

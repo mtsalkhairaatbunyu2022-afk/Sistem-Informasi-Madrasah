@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { CalendarPlus, Eraser, RotateCcw, Save, X } from 'lucide-react';
 import { AttendanceMap, AttendanceStatus, Student } from '../types';
 import { matchesMonthFilter } from '../lib/attendanceExcel';
-import { formatIndonesianDate, getTodayDateStr } from './MiniCalendar';
+import { formatIndonesianDate, getTodayDateStr, isSundayDate } from './MiniCalendar';
 
 interface StudentAttendanceEditModalProps {
   student: Student;
@@ -294,19 +294,33 @@ export default function StudentAttendanceEditModal({
               const originalStatus = getOriginalStatus(date);
               const currentStatus = getEffectiveStatus(date);
               const isModified = Object.prototype.hasOwnProperty.call(draftChanges, date);
+              const isSunday = isSundayDate(date);
 
               return (
                 <div
                   key={date}
                   className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    isModified ? 'bg-amber-50/60 -mx-2 px-2 rounded-lg' : ''
+                    isModified
+                      ? 'bg-amber-50/60 -mx-2 px-2 rounded-lg'
+                      : isSunday
+                        ? 'bg-red-50/50 -mx-2 px-2 rounded-lg'
+                        : ''
                   }`}
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-800">
+                      <span
+                        className={`text-sm font-semibold ${
+                          isSunday ? 'text-red-600' : 'text-slate-800'
+                        }`}
+                      >
                         {formatIndonesianDate(date)}
                       </span>
+                      {isSunday && (
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200">
+                          Minggu
+                        </span>
+                      )}
                       {isModified && (
                         <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
                           Diubah
