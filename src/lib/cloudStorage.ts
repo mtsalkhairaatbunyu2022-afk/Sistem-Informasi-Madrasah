@@ -1005,6 +1005,77 @@ export async function saveCloudAssessmentNoteColScores(
   }
 }
 
+export async function deleteCloudAssessmentStudentScores(
+  uid: string,
+  subject: SubjectAssessment,
+  studentId: string,
+  targets: { ph?: PhColumnKey; noteCol?: NoteColumnKey }
+): Promise<void> {
+  if (!targets.ph && !targets.noteCol) return;
+
+  const id = sanitizeId(subject.id);
+  const path = `users/${uid}/assessments/${id}`;
+  const docRef = doc(db, 'users', uid, 'assessments', id);
+
+  try {
+    const existingSnap = await getDocSafe(docRef);
+    if (!existingSnap || !existingSnap.exists()) {
+      // Document not yet on server or unavailable; throw offline so caller can handle local fallback safely
+      if (!existingSnap) {
+        throw new Error('client is offline');
+      }
+      return;
+    }
+
+    const existingData = existingSnap.data();
+    const updatePayload: Record<string, unknown> = {
+      namaMapel: clampStr(existingData.namaMapel || subject.namaMapel, 120, 'Mata Pelajaran'),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (targets.ph) {
+      const mergedScores = sanitizeAssessmentScoresMap(
+        existingData.scores as Record<string, StudentPhScores>
+      );
+      if (mergedScores[studentId]) {
+        const current = { ...mergedScores[studentId] };
+        delete current[targets.ph];
+        if (Object.keys(current).length === 0) {
+          delete mergedScores[studentId];
+        } else {
+          mergedScores[studentId] = current;
+        }
+      }
+      updatePayload.scores = sanitizeAssessmentScoresMap(mergedScores);
+    }
+
+    if (targets.noteCol) {
+      const mergedNotes = sanitizeAssessmentNotesMap(
+        existingData.notes as Record<string, StudentNoteAssessment>
+      );
+      if (mergedNotes[studentId]) {
+        const current = { ...mergedNotes[studentId] };
+        delete current[targets.noteCol];
+        delete current[targets.noteCol.toLowerCase()];
+        if (Object.keys(current).length === 0) {
+          delete mergedNotes[studentId];
+        } else {
+          mergedNotes[studentId] = current;
+        }
+      }
+      updatePayload.notes = sanitizeAssessmentNotesMap(mergedNotes);
+    }
+
+    await updateDoc(docRef, updatePayload);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (msg.includes('offline') || msg.includes('unavailable')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function saveCloudAssessmentNotes(
   uid: string,
   subjectId: string,

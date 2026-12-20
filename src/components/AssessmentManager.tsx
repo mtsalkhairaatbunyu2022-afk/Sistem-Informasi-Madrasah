@@ -31,6 +31,7 @@ import {
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
+  deleteLocalAssessmentStudentScores,
   deleteLocalAssessmentSubject,
   getAssessments,
   markPendingOfflineSync,
@@ -39,6 +40,7 @@ import {
   saveLocalAssessmentSubject,
 } from '../lib/storage';
 import {
+  deleteCloudAssessmentStudentScores,
   deleteCloudAssessmentSubject,
   saveCloudAssessmentNoteColScores,
   saveCloudAssessmentPhScores,
@@ -96,6 +98,7 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     noteCol?: NoteColumnKey;
   } | null>(null);
   const [isDeletingScore, setIsDeletingScore] = useState(false);
+  const [deleteScoreError, setDeleteScoreError] = useState<string | null>(null);
 
   // Filters
   const [classFilter, setClassFilter] = useState<'VII' | 'VIII' | 'IX'>('VII');
@@ -494,62 +497,147 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
     }
   };
 
+  const buildSubjectWithoutStudentScores = (
+    subject: SubjectAssessment,
+    studentId: string,
+    targets: { ph?: PhColumnKey; noteCol?: NoteColumnKey }
+  ): SubjectAssessment => {
+    const nextScores = { ...(subject.scores || {}) };
+    if (targets.ph && nextScores[studentId]) {
+      const currentPh = { ...nextScores[studentId] };
+      delete currentPh[targets.ph];
+      if (Object.keys(currentPh).length === 0) {
+        delete nextScores[studentId];
+      } else {
+        nextScores[studentId] = currentPh;
+      }
+    }
+
+    const nextNotes = { ...(subject.notes || {}) };
+    if (targets.noteCol && nextNotes[studentId]) {
+      const currentNotes = { ...nextNotes[studentId] };
+      delete currentNotes[targets.noteCol];
+      delete currentNotes[targets.noteCol.toLowerCase()];
+      if (Object.keys(currentNotes).length === 0) {
+        delete nextNotes[studentId];
+      } else {
+        nextNotes[studentId] = currentNotes;
+      }
+    }
+
+    return {
+      ...subject,
+      scores: nextScores,
+      notes: nextNotes,
+    };
+  };
+
   const handleConfirmDeleteScore = async () => {
     if (!activeSubject || !deletingScoreItem) return;
 
+    const { studentId, studentName, ph, noteCol } = deletingScoreItem;
+    const targets = { ph, noteCol };
+    const deletedLabels: string[] = [];
+    if (ph) deletedLabels.push(ph);
+    if (noteCol) deletedLabels.push(getNoteColumnLabel(noteCol));
+
+    const hasSavedPh = Boolean(
+      ph &&
+        activeSubject.scores?.[studentId]?.[ph] !== undefined &&
+        activeSubject.scores?.[studentId]?.[ph] !== null
+    );
+    const hasSavedPc = Boolean(
+      noteCol &&
+        getStudentNoteScore(activeSubject.notes?.[studentId], noteCol) !== undefined
+    );
+
+    setDeleteScoreError(null);
     setIsDeletingScore(true);
+
     try {
-      const { studentId, studentName, ph, noteCol } = deletingScoreItem;
+      // 1. Jika hanya berupa ketikan draft (belum tersimpan di database), langsung kosongkan
+      if (!hasSavedPh && !hasSavedPc) {
+        if (ph) setDraftInputs((prev) => ({ ...prev, [studentId]: '' }));
+        if (noteCol) setDraftNoteInputs((prev) => ({ ...prev, [studentId]: '' }));
+        setIsToastPaused(false);
+        setSaveNotification(
+          `Nilai ${deletedLabels.join(' & ')} untuk siswa ${studentName} berhasil dihapus.`
+        );
+        setDeletingScoreItem(null);
+        return;
+      }
+
+      const cloudTargets = {
+        ph: hasSavedPh ? ph : undefined,
+        noteCol: hasSavedPc ? noteCol : undefined,
+      };
       const isOnlineCloud = Boolean(user && user.emailVerified && navigator.onLine);
-      const deletedLabels: string[] = [];
+      let savedOffline = false;
 
-      if (ph) {
-        setDraftInputs((prev) => ({ ...prev, [studentId]: '' }));
-        if (isOnlineCloud && user) {
-          await saveCloudAssessmentPhScores(
+      if (isOnlineCloud && user) {
+        try {
+          await deleteCloudAssessmentStudentScores(
             user.uid,
-            activeSubject.id,
-            activeSubject.namaMapel,
-            ph,
-            { [studentId]: null }
+            activeSubject,
+            studentId,
+            cloudTargets
           );
-        } else {
-          const updated = await saveLocalAssessmentPhScores(activeSubject.id, ph, {
-            [studentId]: null,
-          });
-          markPendingOfflineSync();
-          setSubjects(updated);
+          // Perbarui state UI segera agar tidak terasa lambat menunggu snapshot
+          setSubjects((prev) =>
+            prev.map((subj) =>
+              subj.id === activeSubject.id
+                ? buildSubjectWithoutStudentScores(subj, studentId, cloudTargets)
+                : subj
+            )
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+          if (msg.includes('offline') || msg.includes('unavailable')) {
+            const updated = await deleteLocalAssessmentStudentScores(
+              activeSubject.id,
+              studentId,
+              cloudTargets,
+              activeSubject
+            );
+            markPendingOfflineSync();
+            setSubjects(updated);
+            savedOffline = true;
+          } else {
+            throw err;
+          }
         }
-        deletedLabels.push(ph);
+      } else {
+        const updated = await deleteLocalAssessmentStudentScores(
+          activeSubject.id,
+          studentId,
+          cloudTargets,
+          activeSubject
+        );
+        markPendingOfflineSync();
+        setSubjects(updated);
+        savedOffline = Boolean(user && user.emailVerified);
       }
 
-      if (noteCol) {
-        setDraftNoteInputs((prev) => ({ ...prev, [studentId]: '' }));
-        if (isOnlineCloud && user) {
-          await saveCloudAssessmentNoteColScores(
-            user.uid,
-            activeSubject.id,
-            activeSubject.namaMapel,
-            noteCol,
-            { [studentId]: null }
-          );
-        } else {
-          const updated = await saveLocalAssessmentNoteColScores(
-            activeSubject.id,
-            noteCol,
-            { [studentId]: null }
-          );
-          markPendingOfflineSync();
-          setSubjects(updated);
-        }
-        deletedLabels.push(getNoteColumnLabel(noteCol));
-      }
+      if (ph) setDraftInputs((prev) => ({ ...prev, [studentId]: '' }));
+      if (noteCol) setDraftNoteInputs((prev) => ({ ...prev, [studentId]: '' }));
 
       setIsToastPaused(false);
       setSaveNotification(
-        `Nilai ${deletedLabels.join(' & ')} untuk siswa ${studentName} berhasil dihapus.`
+        savedOffline
+          ? `Nilai ${deletedLabels.join(' & ')} untuk siswa ${studentName} dihapus secara lokal dan akan disinkronkan saat online.`
+          : `Nilai ${deletedLabels.join(' & ')} untuk siswa ${studentName} berhasil dihapus.`
       );
       setDeletingScoreItem(null);
+    } catch (error) {
+      console.error('Gagal menghapus nilai siswa:', error);
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      let friendlyMsg = 'Gagal menghapus nilai siswa. Silakan periksa koneksi internet lalu coba lagi.';
+      if (rawMsg.toLowerCase().includes('permission')) {
+        friendlyMsg = 'Izin menghapus nilai ditolak oleh server. Pastikan akun Anda sudah terverifikasi dan login kembali.';
+      } else if (rawMsg.toLowerCase().includes('quota')) {
+        friendlyMsg = 'Kuota harian database tercapai. Silakan coba lagi besok.';
+      }
+      setDeleteScoreError(friendlyMsg);
     } finally {
       setIsDeletingScore(false);
     }
@@ -1087,14 +1175,15 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
                                 <button
                                   type="button"
                                   disabled={!hasPh && !hasPc}
-                                  onClick={() =>
+                                  onClick={() => {
+                                    setDeleteScoreError(null);
                                     setDeletingScoreItem({
                                       studentId: student.id,
                                       studentName: student.nama,
                                       ph: hasPh ? selectedPh : undefined,
                                       noteCol: hasPc ? selectedNote : undefined,
-                                    })
-                                  }
+                                    });
+                                  }}
                                   className="px-2.5 py-1 text-xs font-semibold rounded-md border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1 shadow-xs"
                                   title={`Hapus nilai ${selectedPh}${hasPc ? ` & ${pcLabel}` : ''} untuk ${student.nama}`}
                                 >
@@ -1368,18 +1457,26 @@ export default function AssessmentManager({ students, onOpenStudentsMenu }: Prop
             <h3 className="text-lg font-bold text-slate-800 mb-2">
               Hapus Nilai {labelText}
             </h3>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+            <p className="text-sm text-slate-600 mb-4 leading-relaxed">
               Yakin ingin menghapus{' '}
               <span className="font-semibold text-slate-800">
                 nilai {labelText}
               </span>{' '}
               untuk siswa <strong className="text-slate-900">{deletingScoreItem.studentName}</strong>?
             </p>
+            {deleteScoreError && (
+              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium leading-relaxed">
+                {deleteScoreError}
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 disabled={isDeletingScore}
-                onClick={() => setDeletingScoreItem(null)}
+                onClick={() => {
+                  setDeleteScoreError(null);
+                  setDeletingScoreItem(null);
+                }}
                 className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Batal

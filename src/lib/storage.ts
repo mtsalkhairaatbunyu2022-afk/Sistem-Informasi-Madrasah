@@ -330,6 +330,60 @@ export async function saveLocalAssessmentNoteColScores(
   return next;
 }
 
+export async function deleteLocalAssessmentStudentScores(
+  subjectId: string,
+  studentId: string,
+  targets: { ph?: PhColumnKey; noteCol?: NoteColumnKey },
+  fallbackSubject?: SubjectAssessment
+): Promise<SubjectAssessment[]> {
+  const list = await getAssessments();
+  let found = false;
+
+  const applyDelete = (subj: SubjectAssessment): SubjectAssessment => {
+    const nextScores = { ...(subj.scores || {}) };
+    if (targets.ph && nextScores[studentId]) {
+      const currentStudentScores = { ...nextScores[studentId] };
+      delete currentStudentScores[targets.ph];
+      if (Object.keys(currentStudentScores).length === 0) {
+        delete nextScores[studentId];
+      } else {
+        nextScores[studentId] = currentStudentScores;
+      }
+    }
+
+    const nextNotes = { ...(subj.notes || {}) };
+    if (targets.noteCol && nextNotes[studentId]) {
+      const currentStudentNotes = { ...nextNotes[studentId] };
+      delete currentStudentNotes[targets.noteCol];
+      delete currentStudentNotes[targets.noteCol.toLowerCase()];
+      if (Object.keys(currentStudentNotes).length === 0) {
+        delete nextNotes[studentId];
+      } else {
+        nextNotes[studentId] = currentStudentNotes;
+      }
+    }
+
+    return {
+      ...subj,
+      scores: nextScores,
+      notes: nextNotes,
+    };
+  };
+
+  const next = list.map((subj) => {
+    if (subj.id !== subjectId) return subj;
+    found = true;
+    return applyDelete(subj);
+  });
+
+  if (!found && fallbackSubject) {
+    next.push(applyDelete(fallbackSubject));
+  }
+
+  await saveAssessments(next);
+  return getAssessments();
+}
+
 export async function saveLocalAssessmentNotes(
   subjectId: string,
   studentNotes: Record<string, StudentNoteAssessment | null>
